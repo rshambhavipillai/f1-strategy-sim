@@ -60,7 +60,7 @@ class Plan:
         if not self.stops:
             return "Stay out"
         count = f"{len(self.stops)} stop{'s' if len(self.stops) > 1 else ''}"
-        return f"{count}: " + ", ".join(f"lap {lap} {c.capitalize()}" for lap, c in self.stops)
+        return f"{count}, " + ", ".join(f"lap {lap} {c.capitalize()}" for lap, c in self.stops)
 
 
 def validate_plan(plan: Plan, car: Car, current_lap: int, total_laps: int) -> Optional[str]:
