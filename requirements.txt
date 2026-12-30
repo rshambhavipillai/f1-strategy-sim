@@ -1,8 +1,4 @@
-fastf1
-pandas
-numpy
-scikit-learn
-matplotlib
-streamlit
-xgboost
-lightgbm
+streamlit>=1.50,<2
+altair>=5,<7
+pandas>=2.2,<4
+numpy>=2,<3
