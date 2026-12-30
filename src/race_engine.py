@@ -7,7 +7,8 @@ pit stops, tyre wear, traffic and safety cars all affect the result.
 Lap times are relative to a fresh soft tyre. Fuel burn-off is left out because
 it is the same for every strategy and cancels when strategies are compared.
 
-The tyre numbers below are assumptions, not values fitted to race data.
+Tyre pace and wear come from each track (see tracks.py) and are fitted to real
+races. How well the whole thing predicts results is in ACCURACY.md.
 """
 
 from dataclasses import dataclass, field
@@ -19,19 +20,22 @@ import numpy as np
 from tracks import Track
 
 COMPOUNDS = ["soft", "medium", "hard"]
-PACE_S = {"soft": 0.0, "medium": 0.25, "hard": 0.50}       # vs fresh soft
-WEAR_S = {"soft": 0.08, "medium": 0.05, "hard": 0.03}      # per lap of age
-LIFE_LAPS = {"soft": 20, "medium": 32, "hard": 45}         # then the cliff
-CLIFF_S = 0.02                                             # x (laps over life)^2
+LIFE_LAPS = {"soft": 30, "medium": 32, "hard": 43}   # 9 in 10 real stints are shorter
+CLIFF_S = 0.02                                       # x (laps over life)^2, assumed
 
+OUT_S = 1e6                # added to a retired car's time
 GRID_SIZE = 22
 POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
 LAP_NOISE_S = 0.35         # lap to lap
 RACE_PACE_NOISE_S = 0.15   # a car's pace on the day, constant within a race
 PIT_NOISE_S = 0.7
 FOLLOW_GAP_S = 0.6         # closest a car can follow without passing
-SC_LAPS = 4
+SC_LAPS = 6
+VSC_LAPS = 3
 SC_PIT_FACTOR = 0.65       # share of green-flag pit loss under a safety car
+VSC_PIT_FACTOR = 0.83      # and under a virtual safety car
+VSC_CHANCE = 0.5           # chance of one in a full race
+RETIRE_CHANCE = 0.14       # chance a car fails to finish a full race
 SC_REACT_LAPS = 8          # a stop due this soon is brought forward
 MIN_STINT = 5
 
@@ -74,12 +78,12 @@ def validate_plan(plan: Plan, car: Car, current_lap: int, total_laps: int) -> Op
 
 
 def tyre_table(track: Track, max_age: int) -> np.ndarray:
-    """Seconds lost per lap, indexed [compound, tyre age]."""
+    """Seconds lost per lap against a fresh soft, indexed [compound, tyre age]."""
     age = np.arange(max_age + 1)
     rows = []
-    for c in COMPOUNDS:
-        over = np.maximum(0, age * track.wear - LIFE_LAPS[c])
-        rows.append(PACE_S[c] + WEAR_S[c] * track.wear * age + CLIFF_S * over ** 2)
+    for c, pace, wear in zip(COMPOUNDS, track.pace_s, track.wear_s):
+        over = np.maximum(0, age - LIFE_LAPS[c])
+        rows.append(pace + wear * age + CLIFF_S * over ** 2)
     return np.array(rows)
 
 
@@ -150,13 +154,14 @@ def default_grid(player: Car, position: int, current_lap: int) -> List[Car]:
         else:
             gap = player.gap_s + (p - position) * max(1.0, 0.1 * current_lap)
         cars.append(Car(f"P{p}", round(gap, 1), player.compound, player.tyre_age,
-                        round((p - position) * 0.05, 2), player.used_two_compounds))
+                        round((p - position) * 0.035, 2), player.used_two_compounds))
     return cars
 
 
 def simulate(cars: List[Car], plans: List[Plan], track: Track, current_lap: int,
              total_laps: int, n_sim: int = 500, sc_chance: float = 0.5,
-             seed: int = 0, jitter: Optional[List[int]] = None) -> Dict[str, np.ndarray]:
+             seed: int = 0, jitter: Optional[List[int]] = None,
+             retirements: bool = True) -> Dict[str, np.ndarray]:
     """
     Simulate from the start of `current_lap` to the flag.
 
@@ -178,10 +183,18 @@ def simulate(cars: List[Car], plans: List[Plan], track: Track, current_lap: int,
     pit_noise = np.abs(rng.normal(0, PIT_NOISE_S, (n_laps, n_sim, n_cars)))
     pass_draw = rng.random((n_laps, n_sim, n_cars))
     shift = rng.integers(-10_000, 10_001, (n_sim, n_cars)) / 10_000
-    has_sc = rng.random(n_sim) < sc_chance
-    sc_start = np.where(has_sc, rng.integers(current_lap, total_laps + 1, n_sim), 10 ** 6)
-
     never = 10 ** 6
+    left = n_laps / total_laps              # chances are for a full race
+    race_lap = lambda: rng.integers(current_lap, total_laps + 1, n_sim)
+    sc_start = np.where(rng.random(n_sim) < 1 - (1 - sc_chance) ** left, race_lap(), never)
+    vsc = VSC_CHANCE if sc_chance > 0 else 0
+    vsc_start = np.where(rng.random(n_sim) < 1 - (1 - vsc) ** left, race_lap(), never)
+    out_lap = np.where(
+        rng.random((n_sim, n_cars)) < 1 - (1 - RETIRE_CHANCE) ** left,
+        rng.integers(current_lap, total_laps + 1, (n_sim, n_cars)), never)
+    if not retirements:
+        out_lap[:] = never
+
     stop_lap = np.full((n_sim, n_cars, max_stops + 1), never)
     stop_tyre = np.zeros((n_cars, max_stops + 1), dtype=int)
     for i, plan in enumerate(plans):
@@ -203,17 +216,19 @@ def simulate(cars: List[Car], plans: List[Plan], track: Track, current_lap: int,
         lap = current_lap + i
         under_sc = (lap >= sc_start) & (lap < sc_start + SC_LAPS)
         sc = under_sc[:, None]
+        slow = sc | ((lap >= vsc_start) & (lap < vsc_start + VSC_LAPS))[:, None]
 
         if (lap == sc_start).any():         # the field bunches up
             ranked = np.take_along_axis(time, order, axis=1)
             bunched = ranked[:, :1] + np.minimum(ranked - ranked[:, :1], np.arange(n_cars) * 1.0)
+            bunched = np.where(ranked >= OUT_S, ranked, bunched)     # retired cars stay out
             rows = lap == sc_start
             packed = np.empty_like(time)
             np.put_along_axis(packed, order, bunched, axis=1)
             time[rows] = packed[rows]
 
         lap_time = table[tyre, age] + pace + noise[i]
-        lap_time = np.where(sc, 0.0, lap_time)   # everyone laps at SC speed
+        lap_time = np.where(slow, 0.0, lap_time)   # everyone laps at the same speed
 
         before = np.take_along_axis(time, order, axis=1)
         after = before + np.take_along_axis(lap_time, order, axis=1)
@@ -224,7 +239,7 @@ def simulate(cars: List[Car], plans: List[Plan], track: Track, current_lap: int,
             faster_by = (before[:, k] - before[:, k - 1]) - (after[:, k] - ahead)
             caught = after[:, k] < ahead + FOLLOW_GAP_S
             chance = np.clip(faster_by / track.overtake_delta_s, 0, 1) * 0.8
-            passes = caught & ~under_sc & (draw[:, k] < chance)
+            passes = caught & ~slow[:, 0] & (draw[:, k] < chance)
             held = caught & ~passes
             after[held, k] = ahead[held] + np.where(under_sc[held], 1.0, FOLLOW_GAP_S)
             # A passed car drops in behind the car that went through.
@@ -239,13 +254,16 @@ def simulate(cars: List[Car], plans: List[Plan], track: Track, current_lap: int,
         age += 1
 
         due = stop_lap[sims, cars_idx, next_stop]
-        bring_forward = sc & (due < never) & (due - lap <= SC_REACT_LAPS)
+        bring_forward = slow & (due < never) & (due - lap <= SC_REACT_LAPS)
         pits = ((due <= lap) | bring_forward) & (lap < total_laps)
-        cost = track.pit_loss_s * np.where(sc, SC_PIT_FACTOR, 1.0) + pit_noise[i]
+        factor = np.where(sc, SC_PIT_FACTOR, np.where(slow, VSC_PIT_FACTOR, 1.0))
+        cost = track.pit_loss_s * factor + pit_noise[i]
         time = np.where(pits, time + cost, time)
         tyre = np.where(pits, stop_tyre[cars_idx, next_stop], tyre)
         age = np.where(pits, 0, age)
         next_stop = next_stop + pits
+        # A retired car drops behind everyone. Earlier retirements rank lower.
+        time = np.where(out_lap == lap, OUT_S * (total_laps + 2 - lap) + time % OUT_S, time)
         order = np.argsort(time, axis=1, kind="stable")
 
     position = np.empty_like(order)
@@ -258,7 +276,7 @@ def compare(cars: List[Car], player: int, plans: List[Plan], track: Track,
             sc_chance: float = 0.5, seed: int = 0) -> List[dict]:
     """
     Simulate each plan for the player against the same rivals and randomness.
-    Rivals follow their own fastest plan, with stop laps varying by up to 3.
+    Rivals follow their own fastest plan, with stop laps varying by up to 4.
     Results are sorted by average finishing position, best first.
     """
     cache = {}
@@ -271,7 +289,7 @@ def compare(cars: List[Car], player: int, plans: List[Plan], track: Track,
         rival_plans.append(cache[key])
 
     points = np.array(POINTS + [0] * max(0, len(cars) - len(POINTS)))
-    jitter = [0 if i == player else 3 for i in range(len(cars))]
+    jitter = [0 if i == player else 4 for i in range(len(cars))]
     results = []
     for plan in plans:
         field_plans = list(rival_plans)
@@ -279,17 +297,20 @@ def compare(cars: List[Car], player: int, plans: List[Plan], track: Track,
         out = simulate(cars, field_plans, track, current_lap, total_laps,
                        n_sim, sc_chance, seed, jitter)
         pos, time = out["position"][:, player], out["time"][:, player]
+        running = time < OUT_S
+        done = pos[running] if running.any() else pos
         results.append({
             "plan": plan,
             "positions": pos,
             "avg_position": float(pos.mean()),
-            "likely_low": int(np.percentile(pos, 10)),
-            "likely_high": int(np.percentile(pos, 90)),
+            "likely_low": int(np.percentile(done, 10)),
+            "likely_high": int(np.percentile(done, 90)),
             "win": float((pos == 1).mean()),
             "podium": float((pos <= 3).mean()),
             "points_finish": float((pos <= 10).mean()),
             "avg_points": float(points[pos - 1].mean()),
-            "avg_time": float(time.mean()),
+            "retires": float(1 - running.mean()),
+            "avg_time": float(time[running].mean()) if running.any() else float("nan"),
         })
     return sorted(results, key=lambda r: (r["avg_position"], r["avg_time"]))
 

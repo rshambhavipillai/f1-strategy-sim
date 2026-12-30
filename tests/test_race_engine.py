@@ -22,13 +22,13 @@ def test_stopping_every_lap_is_worst():
     sensible = Plan([(25, "hard")])
     silly = Plan([(lap, "hard" if lap % 2 else "soft") for lap in range(1, MIAMI.laps)])
     r = finish([sensible, silly])
-    assert r[silly.label]["avg_position"] == 22
-    assert r[silly.label]["avg_time"] > r[sensible.label]["avg_time"] + 500
+    assert r[silly.label]["avg_position"] > 18
+    assert r[silly.label]["points_finish"] == 0
 
 
 def test_a_stop_costs_the_pit_loss():
     cars = [Car("You", 0.0, "hard", 0)]
-    kw = dict(track=MIAMI, current_lap=1, total_laps=10, n_sim=400, sc_chance=0)
+    kw = dict(track=MIAMI, current_lap=1, total_laps=10, n_sim=400, sc_chance=0, retirements=False)
     stay = simulate(cars, [Plan()], **kw)["time"].mean()
     # Stopping on the last possible lap barely changes tyre wear.
     stop = simulate(cars, [Plan([(9, "hard")])], **kw)["time"].mean()
@@ -61,7 +61,7 @@ def test_found_plan_beats_nearby_plans_on_time():
     options = find_plans(car, MIAMI, 1, MIAMI.laps)
     one_stop = next(p for p, _ in options if len(p.stops) == 1)
     lap, tyre = one_stop.stops[0]
-    kw = dict(track=MIAMI, current_lap=1, total_laps=MIAMI.laps, n_sim=100, sc_chance=0)
+    kw = dict(track=MIAMI, current_lap=1, total_laps=MIAMI.laps, n_sim=100, sc_chance=0, retirements=False)
     best = simulate([car], [one_stop], **kw)["time"].mean()
     for other in (lap - 8, lap + 8):
         assert simulate([car], [Plan([(other, tyre)])], **kw)["time"].mean() > best
@@ -107,7 +107,7 @@ def test_positions_are_a_full_ranking_and_seeded():
 
 def test_safety_car_brings_the_field_together():
     cars = [Car("A", 0, "hard", 0, used_two_compounds=True), Car("B", 60, "hard", 0, used_two_compounds=True)]
-    gap = lambda sc: np.diff(simulate(cars, [Plan(), Plan()], MIAMI, 40, 57, 200, sc)["time"], axis=1).mean()
+    gap = lambda sc: np.diff(simulate(cars, [Plan(), Plan()], MIAMI, 40, 57, 200, sc, retirements=False)["time"], axis=1).mean()
     assert gap(1.0) < 15 < gap(0.0)
 
 
@@ -115,3 +115,13 @@ def test_too_close():
     a = {"positions": np.array([3, 4, 5, 4] * 50)}
     assert too_close(a, a)
     assert not too_close(a, {"positions": a["positions"] + 2})
+
+
+def test_retired_cars_rank_last():
+    car = Car("You", 1.6, "medium", 0)
+    grid = default_grid(car, 5, 1)
+    out = simulate(grid, [Plan([(25, "hard")])] * 22, MIAMI, 1, MIAMI.laps, n_sim=300)
+    retired = out["time"] > 1e5
+    assert 0.10 < retired.mean() < 0.18
+    n_running = (~retired).sum(axis=1)[:, None]
+    assert (out["position"][retired] > np.broadcast_to(n_running, retired.shape)[retired]).all()
