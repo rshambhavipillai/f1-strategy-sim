@@ -1,11 +1,21 @@
-/* Racing green ground. Red, yellow and white are only ever tyres; sky blue is only ever you. */
+/*
+ * Red, yellow and white are only ever tyres, and --you is only ever your car, in every colour below.
+ * The names here must match COLOURS in app.js. Midnight is the default.
+ */
 .app {
-  --ground: #0a3a2c; --deep: #072c21; --raise: #114a39; --line: #2a6351; --quiet: #a9c9bb; --paper: #f3f6ee;
-  --soft: #ff5b4d; --medium: #ffd02e; --hard: #f3f6ee; --you: #79c6ff; --caution: #ffb000;
+  --soft: #ff5b4d; --medium: #ffd02e; --hard: #f5f5f2; --caution: #ffb000; --ontyre: #16181d;
+  --ground: #1c2150; --deep: #12163a; --raise: #2b3170; --line: #434a93; --quiet: #b9bfe8; --paper: #f6f6fb;
+  --you: #5ce6d2; --onyou: #0c1f2e; --mid: #6a72c4; --road: #262c66; --edge: #565eb0; --pit: #3a4188;
   color-scheme: dark; background: var(--ground); color: var(--paper);
   font: 400 16px/1.5 Saira, "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums;
   overflow-x: clip; -webkit-text-size-adjust: 100%; min-height: 100vh;
 }
+.app[data-colour=carbon] { --ground: #26282d; --deep: #18191d; --raise: #363940; --line: #50545d; --quiet: #bfc3cb; --paper: #f6f6f6;
+  --you: #6cc0ff; --onyou: #08202f; --mid: #767b87; --road: #2f3238; --edge: #6a6f7a; --pit: #454952; }
+.app[data-colour=plum] { --ground: #3a1a47; --deep: #271030; --raise: #532a64; --line: #744487; --quiet: #d8bde2; --paper: #faf5fb;
+  --you: #7fd4ff; --onyou: #0c2030; --mid: #9a62ae; --road: #472356; --edge: #8a569d; --pit: #613575; }
+.app[data-colour=green] { --ground: #0a3a2c; --deep: #072c21; --raise: #114a39; --line: #2a6351; --quiet: #a9c9bb; --paper: #f3f6ee;
+  --you: #79c6ff; --onyou: #06231a; --mid: #4f8674; --road: #0f4433; --edge: #3b7763; --pit: #1c5443; }
 .app *, .app *::before { box-sizing: border-box; min-width: 0; }
 .app h1, .app h2, .app h3, .app p, .app ol, .app dl, .app dd { margin: 0; padding: 0; }
 .app h2 { font-size: clamp(28px, 3.4vw, 40px); line-height: 1.08; font-weight: 650; font-stretch: 80%; text-wrap: balance; }
@@ -21,6 +31,13 @@
 .bar button, .bar a { background: none; border: 0; padding: 10px 0; color: var(--quiet); text-decoration: none; cursor: pointer; border-bottom: 3px solid transparent; }
 .bar button:hover, .bar a:hover { color: var(--paper); }
 .bar [aria-pressed=true] { color: var(--paper); border-color: var(--you); }
+
+/* Colour switch */
+.colours { display: flex; align-items: center; gap: 2px; color: var(--quiet); font-size: 15px; }
+.bar .colours button { width: 32px; height: 40px; padding: 0; border: 0; display: grid; place-items: center; }
+.colours i { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--quiet); background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%); }
+.colours button:hover i { border-color: var(--paper); }
+.colours [aria-pressed=true] i { border-color: var(--paper); outline: 2px solid var(--paper); outline-offset: 2px; }
 
 /* The question, as a sentence you can change */
 .ask { padding-block: 4px 12px; }
@@ -81,16 +98,16 @@
 .tower b { font-weight: 650; }
 .tower span { text-align: right; color: var(--quiet); font-size: 14px; }
 .tower em { font-style: normal; color: var(--quiet); text-align: right; }
-.tower li.you { background: var(--you); color: #06231a; }
-.tower li.you span, .tower li.you em { color: #06231a; }
+.tower li.you { background: var(--you); color: var(--onyou); }
+.tower li.you span, .tower li.you em { color: var(--onyou); }
 .tower li.gone { opacity: .45; }
 .towertop { display: none; }
 .tyre { width: 18px; height: 18px; display: block; }
 
 /* Transport and lap chart */
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; padding-block: 10px; }
-.play { background: var(--you); color: #06231a !important; border: 0; border-radius: 6px; min-height: 46px; padding: 0 22px 0 16px; font-weight: 700 !important; cursor: pointer; display: flex; align-items: center; gap: 10px; min-width: 124px; }
-.play:hover { background: #a5d9ff; }
+.play { background: var(--you); color: var(--onyou) !important; border: 0; border-radius: 6px; min-height: 46px; padding: 0 22px 0 16px; font-weight: 700 !important; cursor: pointer; display: flex; align-items: center; gap: 10px; min-width: 124px; }
+.play:hover { background: color-mix(in srgb, var(--you), white 30%); }
 .play svg { width: 18px; height: 18px; fill: currentColor; }
 .controls label { display: flex; align-items: center; gap: 8px; color: var(--quiet); font-size: 15px; }
 .controls select { background: var(--raise); border: 0; border-radius: 6px; min-height: 46px; padding: 0 12px; max-width: 290px; color: var(--paper); }
@@ -121,26 +138,26 @@
 .plan p { color: var(--quiet); font-size: 15px; margin-top: 8px; }
 .plan p b { color: var(--paper); font-weight: 650; }
 .stints { display: flex; gap: 2px; height: 30px; }
-.stints i { font-style: normal; border-radius: 3px; color: #10251d; font-weight: 700; font-size: 14px; display: grid; place-items: center; overflow: hidden; flex: var(--n) 1 0; }
+.stints i { font-style: normal; border-radius: 3px; color: var(--ontyre); font-weight: 700; font-size: 14px; display: grid; place-items: center; overflow: hidden; flex: var(--n) 1 0; }
 .fresh .stints i { animation: lay .5s cubic-bezier(.3, .8, .3, 1) backwards; animation-delay: calc(var(--i) * .2s); transform-origin: left; }
 @keyframes lay { from { transform: scaleX(0); } }
 .s { background: var(--soft); } .m { background: var(--medium); } .h { background: var(--hard); }
 .spread { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: 92px; position: relative; }
 .spread i { position: relative; display: flex; align-items: end; padding: 0 1px 22px; font-style: normal; }
-.spread i::before { content: ""; width: 100%; max-width: 24px; margin: auto auto 0; height: calc(var(--v) * 1%); background: #4f8674; border-radius: 4px 4px 0 0; transition: height .5s; }
+.spread i::before { content: ""; width: 100%; max-width: 24px; margin: auto auto 0; height: calc(var(--v) * 1%); background: var(--mid); border-radius: 4px 4px 0 0; transition: height .5s; }
 .spread i.in::before { background: var(--you); }
 .spread i:hover::before { filter: brightness(1.25); }
 .spread i::after { content: attr(data-p); position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); font-size: 13px; color: var(--quiet); }
 .app .ghosted { background: none; border: 2px solid var(--line); border-radius: 6px; min-height: 44px; padding: 0 14px; cursor: pointer; width: 100%; }
 .app .ghosted:hover { border-color: var(--paper); }
-.app .ghosted[aria-pressed=true] { border-color: var(--you); background: var(--you); color: #06231a; font-weight: 650; }
+.app .ghosted[aria-pressed=true] { border-color: var(--you); background: var(--you); color: var(--onyou); font-weight: 650; }
 .tip { position: fixed; z-index: 9; background: var(--paper); color: var(--deep); padding: 6px 11px; border-radius: 4px; font-size: 14px; pointer-events: none; transform: translate(-50%, -130%); white-space: nowrap; }
 .tip[hidden] { display: none; }
 
 /* Build a plan */
 .build { margin-top: 22px; }
 .strip { position: relative; display: flex; gap: 2px; height: 62px; margin-inline: 6px; touch-action: none; }
-.strip > button { border: 0; flex: var(--n) 1 0; border-radius: 4px; color: #10251d; font-weight: 700; cursor: pointer; overflow: hidden; line-height: 1.15; padding: 0 2px; }
+.strip > button { border: 0; flex: var(--n) 1 0; border-radius: 4px; color: var(--ontyre); font-weight: 700; cursor: pointer; overflow: hidden; line-height: 1.15; padding: 0 2px; }
 .strip > button:disabled { opacity: .75; cursor: default; }
 .strip > button small { display: block; font-weight: 500; font-size: 13px; }
 .grip { position: absolute; top: -9px; bottom: -9px; width: 44px; margin-left: -22px; cursor: ew-resize; display: grid; place-items: center; touch-action: none; }
@@ -155,10 +172,10 @@
 .pair { display: grid; grid-template-columns: 132px 1fr; gap: 4px 14px; align-items: center; padding: 9px 0; }
 .pair div { display: flex; align-items: center; gap: 9px; grid-column: 2; }
 .pair strong { grid-row: span 2; font-weight: 600; }
-.pair div::before { content: ""; height: 14px; width: calc(var(--v) * 1%); background: #4f8674; border-radius: 0 4px 4px 0; }
+.pair div::before { content: ""; height: 14px; width: calc(var(--v) * 1%); background: var(--mid); border-radius: 0 4px 4px 0; }
 .pair div.sim::before { background: var(--you); }
 .key { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 15px; margin-bottom: 10px !important; }
-.key i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #4f8674; margin-right: 7px; }
+.key i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--mid); margin-right: 7px; }
 .key i.sim { background: var(--you); }
 .app .plain { margin: 0; padding-left: 20px; max-width: 70ch; } .plain li { margin-block: 7px; }
 .foot { margin-top: clamp(48px, 7vw, 90px); background: var(--deep); padding-block: 26px 40px; }

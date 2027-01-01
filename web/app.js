@@ -8,8 +8,9 @@
  */
 
 const LETTER = { soft: "S", medium: "M", hard: "H" };
-const COLOUR = { soft: "#ff5b4d", medium: "#ffd02e", hard: "#f3f6ee" };
-const YOU = "#79c6ff", PAPER = "#f3f6ee", QUIET = "#a9c9bb", DEEP = "#072c21", CAUTION = "#ffb000";
+const COLOUR = { soft: "#ff5b4d", medium: "#ffd02e", hard: "#f5f5f2" };
+const CAUTION = "#ffb000";
+const COLOURS = [["midnight", "#1c2150", "#5ce6d2"], ["carbon", "#26282d", "#6cc0ff"], ["plum", "#3a1a47", "#7fd4ff"], ["green", "#0a3a2c", "#79c6ff"]];
 const SPEEDS = [["Slow", 0.12], ["Normal", 0.4], ["Fast", 1]];      // leader laps per second
 const PIT_IN = 0.965, PIT_OUT = 0.035;                              // where the pit lane leaves and joins
 const SHORT_ROWS = 7;
@@ -26,7 +27,7 @@ const opts = (rows, chosen) => rows.map(([v, t]) =>
 
 /** A tyre seen from the side: the sidewall band carries the colour, the letter repeats it. */
 const tyre = (c, cls = "tyre", i = 0) => `<svg class="${cls}" style="--i:${i}" viewBox="0 0 40 40" role="img" aria-label="${c}">
-  <circle cx="20" cy="20" r="19.5" fill="#03130e"/><circle cx="20" cy="20" r="15" fill="none" stroke="${COLOUR[c]}" stroke-width="5" stroke-dasharray="37 10.1" stroke-dashoffset="-5"/>
+  <circle cx="20" cy="20" r="19.5" fill="#0b0b0f"/><circle cx="20" cy="20" r="15" fill="none" stroke="${COLOUR[c]}" stroke-width="5" stroke-dasharray="37 10.1" stroke-dashoffset="-5"/>
   <text x="20" y="26.5" text-anchor="middle" font-size="19" font-weight="700" fill="${COLOUR[c]}">${LETTER[c]}</text></svg>`;
 
 const planName = stops => !stops.length ? "Stay out"
@@ -40,6 +41,7 @@ const SHELL = `
   <h1>Race Strategy Simulator</h1>
   <button data-mode="real">Real 2026 races</button><button data-mode="own">Your own race</button>
   <button data-go="accuracy">How accurate is it?</button>
+  <div class="colours" role="group" aria-label="Page colour">${COLOURS.map(([n, a, b]) => `<button data-colour="${n}" aria-label="${cap(n)}" title="${cap(n)}"><i style="--a:${a};--b:${b}"></i></button>`).join("")}</div>
 </div>
 <div class="wrap ask"></div>
 <div class="stage">
@@ -72,6 +74,8 @@ class Page {
     this.root = root;
     root.className = "app";
     root.innerHTML = SHELL;
+    let saved; try { saved = localStorage.getItem("colour"); } catch { /* storage is blocked */ }
+    this.paintIn(saved);
     this.calm = matchMedia("(prefers-reduced-motion: reduce)");
     this.speed = 0.4; this.sim = 0; this.plan = 0; this.ghost = -1; this.t = 0; this.playing = false;
     this.draft = null; this.short = true; this.open = {};
@@ -85,6 +89,14 @@ class Page {
     this.sizes.observe(this.$(".map"));
     // The sentence and the map labels are measured in the page's own font.
     document.fonts?.load?.("650 30px Saira").then(() => this.hugAll(), () => {});
+  }
+  paintIn(name) {
+    const chosen = COLOURS.some(c => c[0] === name) ? name : COLOURS[0][0], root = this.root;
+    root.dataset.colour = chosen;
+    for (const b of root.querySelectorAll("[data-colour]")) b.setAttribute("aria-pressed", b.dataset.colour === chosen);
+    const css = getComputedStyle(root);                               // the map is a canvas, so it needs the values
+    this.c = Object.fromEntries(["you", "onyou", "paper", "deep", "road", "edge", "pit"].map(k => [k, css.getPropertyValue(`--${k}`).trim()]));
+    if (this.now) this.paint(true);
   }
   $(s) { return this.root.querySelector(s); }
 
@@ -342,31 +354,31 @@ class Page {
     if (this.path) {
       this.clear(); g.lineJoin = g.lineCap = "round";
       const loop = (w, c) => { this.trace(0, 0.99999, false, this.path.length * 2); g.closePath(); g.lineWidth = w; g.strokeStyle = c; g.stroke(); };
-      loop(17, slow ? CAUTION : "#3b7763"); loop(13, "#0f4433");
-      this.trace(PIT_IN, 1 + PIT_OUT, true, 80); g.lineWidth = 5; g.strokeStyle = "#1c5443"; g.stroke();
+      loop(17, slow ? CAUTION : this.c.edge); loop(13, this.c.road);
+      this.trace(PIT_IN, 1 + PIT_OUT, true, 80); g.lineWidth = 5; g.strokeStyle = this.c.pit; g.stroke();
       const [x0, y0] = this.point(0), [x1, y1] = this.point(0.004), a = Math.atan2(y1 - y0, x1 - x0);
-      g.save(); g.translate(x0, y0); g.rotate(a); for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? PAPER : DEEP; g.fillRect(i % 4 < 2 === i % 2 ? 0 : -3, -8 + Math.floor(i / 2) * 4, 3, 4); } g.restore();
+      g.save(); g.translate(x0, y0); g.rotate(a); for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? this.c.paper : this.c.deep; g.fillRect(i % 4 < 2 === i % 2 ? 0 : -3, -8 + Math.floor(i / 2) * 4, 3, 4); } g.restore();
       // your trail
       if (!mine.fade && !mine.lane) for (let i = 0; i < 14; i++) {
-        this.trace(mine.p - (i + 1) * 0.006, mine.p - i * 0.006, false, 2); g.globalAlpha = 0.75 * (1 - i / 14); g.lineWidth = 7 * (1 - i / 18); g.strokeStyle = YOU; g.stroke();
+        this.trace(mine.p - (i + 1) * 0.006, mine.p - i * 0.006, false, 2); g.globalAlpha = 0.75 * (1 - i / 14); g.lineWidth = 7 * (1 - i / 18); g.strokeStyle = this.c.you; g.stroke();
       }
       g.globalAlpha = 1;
       const dot = (x, y, r, fill, ring) => { g.beginPath(); g.arc(x, y, r + 2, 0, 7); g.fillStyle = ring; g.fill(); g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = fill; g.fill(); };
       for (const s of [...spots].reverse()) {
         if (s === mine) continue;
-        const [x, y] = this.point(s.p, s.lane); g.globalAlpha = 1 - (s.fade || 0); if (g.globalAlpha) dot(x, y, 5, COLOUR[this.fitted(s.car, s.p)], "#03130e");
+        const [x, y] = this.point(s.p, s.lane); g.globalAlpha = 1 - (s.fade || 0); if (g.globalAlpha) dot(x, y, 5, COLOUR[this.fitted(s.car, s.p)], "#0b0b0f");
       }
       g.globalAlpha = 1;
       if (this.alt) {
         const a = this.where(this.alt.cars[d.you], t);
-        if (!a.fade) { const [x, y] = this.point(a.p, a.lane); g.beginPath(); g.arc(x, y, 11, 0, 7); g.setLineDash([4, 4]); g.lineWidth = 2.5; g.strokeStyle = YOU; g.stroke(); g.setLineDash([]); }
+        if (!a.fade) { const [x, y] = this.point(a.p, a.lane); g.beginPath(); g.arc(x, y, 11, 0, 7); g.setLineDash([4, 4]); g.lineWidth = 2.5; g.strokeStyle = this.c.you; g.stroke(); g.setLineDash([]); }
       }
       if ((mine.fade || 0) < 1) {
         const [x, y] = this.point(mine.p, mine.lane); g.globalAlpha = 1 - (mine.fade || 0);
-        dot(x, y, 8, COLOUR[this.fitted(mine.car, mine.p)], YOU); g.lineWidth = 4; g.strokeStyle = YOU; g.beginPath(); g.arc(x, y, 11, 0, 7); g.stroke();
-        this.tag(x, y, d.cars[d.you].name, YOU, "#06231a"); g.globalAlpha = 1;
+        dot(x, y, 8, COLOUR[this.fitted(mine.car, mine.p)], this.c.you); g.lineWidth = 4; g.strokeStyle = this.c.you; g.beginPath(); g.arc(x, y, 11, 0, 7); g.stroke();
+        this.tag(x, y, d.cars[d.you].name, this.c.you, this.c.onyou); g.globalAlpha = 1;
       }
-      if (slow && slow[0] === "sc") { const lead = Math.max(...spots.filter(s => !s.fade).map(s => s.p)), [x, y] = this.point(lead + 0.022); dot(x, y, 7, CAUTION, "#03130e"); this.tag(x, y, "Safety car", CAUTION, "#241a00"); }
+      if (slow && slow[0] === "sc") { const lead = Math.max(...spots.filter(s => !s.fade).map(s => s.p)), [x, y] = this.point(lead + 0.022); dot(x, y, 7, CAUTION, "#0b0b0f"); this.tag(x, y, "Safety car", CAUTION, "#241a00"); }
     }
     const shown = Math.min(d.laps, d.lap + Math.floor(lap));
     if (force || this.lastLap !== shown || this.lastSlow !== slow) {
@@ -442,19 +454,19 @@ class Page {
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">
       <defs><clipPath id="sofar"><rect class="clip" x="0" y="0" width="0" height="${H}"/></clipPath></defs>
       ${now.rep.slow.map(([k, a, b]) => `<rect x="${this.px(a - d.lap)}" y="0" width="${this.px(b - a + 1) - this.cx0}" height="${strip - 6}" fill="${CAUTION}" opacity="${k === "sc" ? 0.3 : 0.16}"/>`).join("")}
-      <g fill="none" stroke="#5f9382" stroke-width="1.5" stroke-linejoin="round" opacity=".28">${all.join("")}</g>
-      <g fill="none" stroke="#7fb3a1" stroke-width="1.5" stroke-linejoin="round" opacity=".75" clip-path="url(#sofar)">${all.join("")}</g>
-      ${this.alt ? `<path d="${line(this.alt, d.you)}" fill="none" stroke="${YOU}" stroke-width="2" stroke-dasharray="5 5" opacity=".8" clip-path="url(#sofar)"/>` : ""}
-      <path d="${line(now, d.you)}" fill="none" stroke="${YOU}" stroke-width="2" opacity=".35"/>
-      <g clip-path="url(#sofar)"><path d="${line(now, d.you)}" fill="none" stroke="${YOU}" stroke-width="4" stroke-linejoin="round"/></g>
+      <g fill="none" stroke="var(--edge)" stroke-width="1.5" stroke-linejoin="round" opacity=".45">${all.join("")}</g>
+      <g fill="none" stroke="var(--quiet)" stroke-width="1.5" stroke-linejoin="round" opacity=".75" clip-path="url(#sofar)">${all.join("")}</g>
+      ${this.alt ? `<path d="${line(this.alt, d.you)}" fill="none" stroke="var(--you)" stroke-width="2" stroke-dasharray="5 5" opacity=".8" clip-path="url(#sofar)"/>` : ""}
+      <path d="${line(now, d.you)}" fill="none" stroke="var(--you)" stroke-width="2" opacity=".35"/>
+      <g clip-path="url(#sofar)"><path d="${line(now, d.you)}" fill="none" stroke="var(--you)" stroke-width="4" stroke-linejoin="round"/></g>
       ${[1, 10, 20].filter(p => p <= n).map(p => `<text x="0" y="${y(p) + 4}">${ord(p)}</text>`).join("")}
       ${last ? `<text class="me" x="${W - 38}" y="${clamp(y(last) + 5, 14, bot)}">${me.out ? "Out" : ord(last)}</text>` : ""}
       ${stints.filter(s => s[1] > s[0]).map(([a, b, k]) => `<rect x="${this.px(a) + 1}" y="${strip}" width="${Math.max(2, this.px(b) - this.px(a) - 2)}" height="18" rx="3" fill="${COLOUR[k]}"/>${
-        this.px(b) - this.px(a) > 22 ? `<text x="${(this.px(a) + this.px(b)) / 2}" y="${strip + 14}" text-anchor="middle" style="fill:#10251d;font-weight:700">${LETTER[k]}</text>` : ""}`).join("")}
+        this.px(b) - this.px(a) > 22 ? `<text x="${(this.px(a) + this.px(b)) / 2}" y="${strip + 14}" text-anchor="middle" style="fill:var(--ontyre);font-weight:700">${LETTER[k]}</text>` : ""}`).join("")}
       ${ticks.map(l => `<text x="${this.px(l - d.lap + 1)}" y="${H - 8}" text-anchor="middle">${l === ticks[0] ? "Lap " : ""}${l}</text>`).join("")}
-      <g class="head"><line y1="0" y2="${strip + 20}" stroke="${PAPER}" stroke-width="2"/></g></svg>
+      <g class="head"><line y1="0" y2="${strip + 20}" stroke="var(--paper)" stroke-width="2"/></g></svg>
       <div style="padding-inline:${this.cx0 - 8}px"><input type="range" data-scrub min="0" max="${now.n}" step="0.05" value="0" aria-label="Lap in the replay"></div>
-      <p class="note">Each line is a car's position, lap by lap. ${d.ask.mode === "own" ? "You are" : `${esc(d.cars[d.you].name)} is`} the blue line, and the bar below it shows the tyres. Drag anywhere to move through the race.</p>`;
+      <p class="note">Each line is a car's position, lap by lap. ${d.ask.mode === "own" ? "You are" : `${esc(d.cars[d.you].name)} is`} the thick line, and the bar below it shows the tyres. Drag anywhere to move through the race.</p>`;
     const svg = box.querySelector("svg"), to = e => { const r = svg.getBoundingClientRect(); this.seek(this.timeAt(clamp((e.clientX - r.left - this.cx0) / (this.cx1 - this.cx0), 0, 1) * now.n)); };
     svg.onpointerdown = e => { this.pause(); svg.setPointerCapture(e.pointerId); this.drag = true; to(e); };
     svg.onpointermove = e => { if (this.drag) to(e); };
@@ -473,7 +485,7 @@ class Page {
     const fact = d.ask.mode !== "real" ? "" : d.finish
       ? ` In the real race, ${who} finished ${ord(d.finish)}${d.realStops.length ? ` with ${planName(d.realStops).replace(":", " from here,")}` : " without stopping again"}.` : ` In the real race, ${who} did not finish.`;
     box.innerHTML = `<div class="section"><h2>How the plans compare</h2>
-      <p class="note">The columns show where the car finishes across ${d.ask.sims.toLocaleString("en")} simulated races. The blue ones are the likely finish, which covers 8 in 10 of the races it completes.${esc(fact)}</p>
+      <p class="note">The columns show where the car finishes across ${d.ask.sims.toLocaleString("en")} simulated races. The bright ones are the likely finish, which covers 8 in 10 of the races it completes.${esc(fact)}</p>
       <div class="plans fresh">${d.plans.map((p, i) => `<article class="plan"><div>
         <h3>${esc(planName(p.stops))}${i === 0 ? `<small>${d.tooClose ? "Joint best" : "Best"}</small>` : ""}${i === 1 && d.tooClose ? "<small>Joint best</small>" : ""}${p.yours ? "<small>Yours</small>" : ""}${p.real ? "<small>What they did</small>" : ""}</h3>
         <div class="stints">${this.stints(p.stops).map(([k, c, f], j) => `<i class="${c[0]}" style="--n:${k};--i:${j}" data-tip="${cap(c)}, laps ${f} to ${f + k - 1}">${k > 3 ? `${LETTER[c]} ${k}` : ""}</i>`).join("")}</div>
@@ -496,7 +508,7 @@ class Page {
     if (left < 1) { box.innerHTML = ""; return; }
     const used = new Set([d.cars[d.you].compound, ...s.map(x => x[1])]), illegal = !d.cars[d.you].two && used.size < 2;
     const bad = d.problem && JSON.stringify(d.ask.plan) === JSON.stringify(s) ? d.problem : illegal ? "A dry race needs two different types of tyre. Change one of them." : "";
-    box.innerHTML = `<h2>Build your own plan</h2><p class="note">Drag a blue handle to move a stop. Press a tyre to change it. Then see how your plan does in the same simulated races.</p>
+    box.innerHTML = `<h2>Build your own plan</h2><p class="note">Drag a handle to move a stop. Press a tyre to change it. Then see how your plan does in the same simulated races.</p>
       <div class="build" style="padding-top:34px"><div class="strip">${this.stints(s).map(([k, c, f], j) => `<button class="${c[0]}" style="--n:${k}" data-stint="${j}"${j ? "" : " disabled"} aria-label="${j ? `Tyres after stop ${j}: ${c}. Press to change` : `Tyres fitted now: ${c}`}">${k / left > .07 ? `${cap(c)}<small>${k} laps</small>` : LETTER[c]}</button>`).join("")}
         ${s.map(([lap], j) => `<div class="grip" role="slider" tabindex="0" data-grip="${j}" aria-label="Lap of stop ${j + 1}" aria-valuemin="${d.lap}" aria-valuemax="${d.laps - 1}" aria-valuenow="${lap}" style="left:${(lap - d.lap + 1) / (left + 1) * 100}%"><span>Lap ${lap}</span></div>`).join("")}</div>
       <div class="acts"><button class="play" data-draft="test"${illegal || !s.length ? " disabled style='opacity:.5'" : ""}>Simulate my plan</button>
@@ -535,10 +547,11 @@ class Page {
 
   /* ---------- input ---------- */
   click(e) {
-    const b = e.target.closest?.("button"); if (!b || this.root.classList.contains("busy") || !this.d) return;
+    const b = e.target.closest?.("button"); if (!b || !this.d || (this.root.classList.contains("busy") && !b.dataset.colour)) return;
     const x = b.dataset, go = el => this.$(el).scrollIntoView({ behavior: this.calm.matches ? "auto" : "smooth", block: "start" });
     if ("play" in x) this.playing ? this.pause() : this.play();
     else if (x.mode) { if (x.mode !== this.d.ask.mode) this.ask({ mode: x.mode, plan: null }); }
+    else if (x.colour) { this.paintIn(x.colour); try { localStorage.setItem("colour", x.colour); } catch { /* not remembered */ } }
     else if (x.go) go(`.${x.go}`);
     else if (x.time) { this.seek(+x.time); }
     else if (x.speed) { this.speed = +x.speed; for (const s of this.root.querySelectorAll("[data-speed]")) s.setAttribute("aria-pressed", s === b); }
