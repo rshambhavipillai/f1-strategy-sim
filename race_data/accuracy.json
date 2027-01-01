@@ -1,0 +1,40 @@
+{
+ "races": [
+  "Italy (Monza) 2026",
+  "Spain (Madrid) 2026",
+  "Azerbaijan 2026",
+  "Malaysia 2026",
+  "Singapore 2026",
+  "United States 2026",
+  "Mexico 2026",
+  "Las Vegas 2026",
+  "Qatar 2026",
+  "Abu Dhabi 2026"
+ ],
+ "rows": [
+  {
+   "when": "Lap 1",
+   "simulator": 2.74,
+   "hold": 3.07,
+   "range80": 0.85
+  },
+  {
+   "when": "A quarter in",
+   "simulator": 2.6,
+   "hold": 3.1,
+   "range80": 0.77
+  },
+  {
+   "when": "Halfway",
+   "simulator": 2.02,
+   "hold": 2.28,
+   "range80": 0.71
+  },
+  {
+   "when": "Three quarters in",
+   "simulator": 1.42,
+   "hold": 1.47,
+   "range80": 0.73
+  }
+ ]
+}
