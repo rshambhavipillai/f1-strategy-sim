@@ -90,18 +90,21 @@ class Page {
 
   /* ---------- questions and answers ---------- */
   ask(change) {
-    const next = { ...this.d.ask, ...change };
+    this.id = (this.id || this.d.id || 0) + 1;
+    const next = this.pending = { ...(this.pending || this.d.ask), ...change, id: this.id };
     this.pause();
     this.root.classList.add("busy");
     this.$(".wait").textContent = `Simulating ${next.sims.toLocaleString("en")} races for each plan`;
     this.send(next);
   }
   show(d) {
+    if (this.id && d.id !== this.id) return;                          // an answer to an older question
+    this.pending = null;
     this.root.classList.remove("busy");
-    const fresh = JSON.stringify(d.ask) !== this.seen, first = !this.seen;
+    const key = JSON.stringify([d.id, d.ask]), fresh = key !== this.seen, first = !this.seen;
     if (!fresh) return;
     const was = this.d;
-    this.seen = JSON.stringify(d.ask); this.d = d;
+    this.seen = key; this.d = d;
     this.sim = 0; this.plan = 0; this.ghost = d.plans.length > 1 ? 1 : -1;
     const own = d.plans.findIndex(p => p.yours);
     const samePlan = was && JSON.stringify(was.ask.plan) === JSON.stringify(d.ask.plan);
@@ -400,7 +403,7 @@ class Page {
       const r = this.li[s.car.c], gone = s.car.out && s.fade > 0, set = (el, v) => { if (el.textContent !== v) el.textContent = v; };
       r.el.style.transform = `translateY(${(i - from) * 23.5}px)`; r.el.classList.toggle("gone", !!gone); r.el.classList.toggle("far", phone && (i < from || i >= from + SHORT_ROWS));
       set(r.pos, gone ? "" : String(i + 1));
-      const behind = s.home ? s.car.gaps.at(-1) : this.t - this.when(leader.car, s.p);
+      const behind = s.home ? s.car.gaps.at(-1) - leader.car.gaps[s.car.last] : this.t - this.when(leader.car, s.p);
       set(r.gap, gone ? "Out" : s.lane ? "In pit" : i ? `+${Math.max(0, behind).toFixed(1)}` : "Leader");
       const c = this.fitted(s.car, s.p); if (r.c !== c) { r.c = c; r.ty.innerHTML = tyre(c); }
     });

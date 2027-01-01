@@ -60,17 +60,17 @@ def test_typical_race_is_typical():
     assert best["low"] <= a["replays"][0]["runs"][0]["finish"][a["you"]] <= best["high"]
 
 
-def test_recording_does_not_change_results():
+def test_recording_repeats_the_same_races():
     race = load_race(SLUGS[-1])
     track, cars = TRACKS[race["track"]], cars_at(race, 15)
     plans = [p for p, _ in find_plans(cars[4], track, 16, race["laps"])]
     plain = compare(cars, 4, plans, track, 16, race["laps"], 200)
-    taped = compare(cars, 4, plans, track, 16, race["laps"], 200, record=True)
-    for a, b in zip(plain, taped):
-        assert a["plan"] == b["plan"] and (a["positions"] == b["positions"]).all()
-        last = b["trace"]["times"][-1]
-        ran = last < OUT_S
-        assert np.allclose(last[ran], b["trace"]["time"][ran], atol=0.01)
+    for r in plain:
+        tape = r["replay"]([150, 3, 77])
+        assert (tape["position"][:, 4] == r["positions"][[150, 3, 77]]).all()
+        assert (tape["time"][:, 4] == r["times"][[150, 3, 77]]).all()
+        ran = tape["time"] < OUT_S
+        assert np.allclose(tape["times"][-1][ran], tape["time"][ran], atol=0.01)
 
 
 def test_own_race_at_its_limits():
@@ -95,7 +95,7 @@ def test_edited_rivals():
 
 @pytest.mark.parametrize("ask", [
     [], "x", {"race": "../../etc"}, {"race": ["a"]}, {"done": "nan"}, {"driver": 7}, {"sims": 10 ** 9}, {"sims": [1]},
-    {"plan": "no"}, {"plan": [[1]]}, {"plan": [[5, {}]]}, {"mode": "own", "track": None, "lap": 1e99, "gap": "inf"},
+    {"plan": "no"}, {"plan": [[1]]}, {"plan": [[5, {}]]}, {"plan": [[float("inf"), "hard"]]}, {"plan": [[20, "<b>"]]}, {"mode": "own", "track": None, "lap": 1e99, "gap": "inf"},
     {"mode": "own", "rivals": [1, None]},
 ])
 def test_bad_questions_still_get_an_answer(ask):

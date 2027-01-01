@@ -52,5 +52,6 @@ if (![...document.fonts].some(f => f.family === "Saira")) {
 
 page = st.components.v2.component("race_strategy_page", html='<div id="strategy"></div>', **page_files())
 
-question = (st.session_state.get(KEY) or {}).get("ask")
-page(key=KEY, data=cached_answer(json.dumps(question, sort_keys=True)), on_ask_change=lambda: None)
+question = dict((st.session_state.get(KEY) or {}).get("ask") or {})
+number = question.pop("id", None)   # lets the page ignore an answer to an older question
+page(key=KEY, data={**cached_answer(json.dumps(question, sort_keys=True)), "id": number}, on_ask_change=lambda: None)

@@ -25,12 +25,13 @@ def outline(s):
         return [[round(a),round(b)] for a,b in zip((x-x.min())/m,(y-y.min())/m)]
 if __name__=='__main__':
     S={s['location']:s for s in sorted(sessions(),key=lambda s:s['date_start'])}   # latest race at each circuit
-    C={}
+    C=json.loads((OUT/'circuits.json').read_text()) if (OUT/'circuits.json').exists() else {}   # keep the old outline if a new one fails
+    files={}   # written together at the end, so a failed run changes nothing
     for loc,s in S.items():
         name=NAMES[{'Monte Carlo':'Monaco','Yas Island':'Yas Marina'}.get(loc,loc)]; o=outline(s)
         if o: C[name]=o
         print(name,bool(o))
-    (OUT/'circuits.json').write_text(json.dumps(C,separators=(',',':'),ensure_ascii=False))
+    files[OUT/'circuits.json']=(json.dumps(C,separators=(',',':'),ensure_ascii=False))
     slug=lambda r:'2026-'+r[5:].lower().replace(' ','-').replace('é','e').replace('ã','a')
     for r in json.loads((OUT/'index.json').read_text()):
         x=A[A.race.map(lambda v:v[:4]=='2026' and slug(v)==r)]; X={}
@@ -39,5 +40,7 @@ if __name__=='__main__':
         # a lap counts as slow when most of the cars on it were under the safety car
         s=x.groupby('lap_number').status.agg(lambda v:v.mode()[0])
         slow={int(l):{'S':'sc','V':'vsc','R':'sc'}[v] for l,v in s.items() if v!='G'}
-        (OUT/'replays'/f'{r}.json').write_text(json.dumps(dict(x=X,slow=slow),separators=(',',':')))
+        files[OUT/'replays'/f'{r}.json']=(json.dumps(dict(x=X,slow=slow),separators=(',',':')))
         print(r,len(X),slow)
+    for f,text in files.items():
+        part=f.with_suffix('.part'); part.write_text(text); part.replace(f)

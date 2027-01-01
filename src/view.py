@@ -99,9 +99,10 @@ def _own_plan(ask):
     if not isinstance(stops, list) or not stops:
         return None
     try:
-        return Plan([(int(lap), str(tyre)) for lap, tyre in stops[:4]])
-    except (TypeError, ValueError):
+        plan = Plan([(int(lap), str(tyre)) for lap, tyre in stops[:4]])
+    except (TypeError, ValueError, OverflowError):
         return None
+    return plan if all(tyre in COMPOUNDS for _, tyre in plan.stops) else None
 
 
 def _lap_lengths(gaps, slow, lap_s):
@@ -136,25 +137,25 @@ def _round_gaps(gaps):
     return out
 
 
-def _simulated_replay(results, sim, track, current_lap, title):
+def _simulated_replay(traces, sim, track, current_lap, title):
     n_laps = track.laps - current_lap + 1
-    first = results[0]["trace"]
+    first = traces[0]
     slow = [None] * n_laps
     for kind, start, length in (("vsc", first["vsc_start"][sim], VSC_LAPS), ("sc", first["sc_start"][sim], SC_LAPS)):
         for lap in range(int(start), min(int(start) + length, track.laps + 1)):
             slow[lap - current_lap] = kind
-    gaps = np.array([r["trace"]["times"][:, sim] for r in results], dtype=float)
+    gaps = np.array([trace["times"][:, sim] for trace in traces], dtype=float)
     gaps[gaps >= OUT_S] = np.nan
     runs = []
-    for r, g in zip(results, gaps):
-        cost, tyre = r["trace"]["pit_cost"][:, sim], r["trace"]["pit_tyre"][:, sim]
+    for trace, g in zip(traces, gaps):
+        cost, tyre = trace["pit_cost"][:, sim], trace["pit_tyre"][:, sim]
         runs.append({
             "gaps": _round_gaps(g),
             "stops": [[[current_lap + int(i), COMPOUNDS[tyre[i, c]], round(float(cost[i, c]), 1)]
                        for i in np.flatnonzero(tyre[:, c] >= 0) if np.isfinite(g[i + 1, c])]
                       for c in range(g.shape[1])],
             "out": [bool(np.isnan(g[-1, c])) for c in range(g.shape[1])],
-            "finish": [int(p) for p in r["trace"]["position"][sim]],
+            "finish": [int(p) for p in trace["position"][sim]],
         })
     return {"title": title, "laps": [round(float(v), 1) for v in _lap_lengths(gaps, slow, track.lap_s)],
             "slow": _bands(slow, current_lap), "runs": runs}
@@ -162,7 +163,7 @@ def _simulated_replay(results, sim, track, current_lap, title):
 
 def _replays(results, player, track, current_lap):
     positions = np.array([r["positions"] for r in results])
-    ran = np.all([r["trace"]["time"][:, player] < OUT_S for r in results], axis=0)
+    ran = np.all([r["times"] < OUT_S for r in results], axis=0)
     if not ran.any():
         ran[:] = True
     middle = np.array([np.median(p[ran]) for p in positions])[:, None]
@@ -174,7 +175,8 @@ def _replays(results, player, track, current_lap):
         sim = int(np.argmin(miss))
         if positions[0][sim] != positions[0][chosen[0][1]]:
             chosen.append((title, sim))
-    return [_simulated_replay(results, sim, track, current_lap, title) for title, sim in chosen]
+    traces = [r["replay"]([sim for _, sim in chosen]) for r in results]
+    return [_simulated_replay(traces, i, track, current_lap, title) for i, (title, _) in enumerate(chosen)]
 
 
 def _real_replay(race, slug, cars, done, track):
@@ -247,7 +249,7 @@ def answer(ask=None) -> dict:
         return out
 
     results = compare(cars, player, plans, track, current_lap, track.laps,
-                      clean["sims"], clean["sc"] / 100, record=True)
+                      clean["sims"], clean["sc"] / 100)
     best = results[0]
     out["tooClose"] = len(results) > 1 and too_close(best, results[1])
     out["plans"] = [{

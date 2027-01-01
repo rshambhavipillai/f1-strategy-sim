@@ -12,6 +12,7 @@ races. How well the whole thing predicts results is in race_data/accuracy.json.
 """
 
 from dataclasses import dataclass, field
+from functools import partial
 from itertools import product
 from typing import Dict, List, Optional, Tuple
 
@@ -161,7 +162,7 @@ def default_grid(player: Car, position: int, current_lap: int) -> List[Car]:
 def simulate(cars: List[Car], plans: List[Plan], track: Track, current_lap: int,
              total_laps: int, n_sim: int = 500, sc_chance: float = 0.5,
              seed: int = 0, jitter: Optional[List[int]] = None,
-             retirements: bool = True, record: bool = False) -> Dict[str, np.ndarray]:
+             retirements: bool = True, record: Optional[List[int]] = None) -> Dict[str, np.ndarray]:
     """
     Simulate from the start of `current_lap` to the flag.
 
@@ -170,13 +171,13 @@ def simulate(cars: List[Car], plans: List[Plan], track: Track, current_lap: int,
     same seed meet the same safety cars, pace and noise.
 
     Returns finishing positions and race times, shaped [n_sim, n_cars].
-    With record=True it also returns every lap, for replays: "times" is shaped
-    [n_laps + 1, n_sim, n_cars], and "pit_cost" and "pit_tyre" [n_laps, n_sim, n_cars].
-    Recording does not change the results.
+
+    record=[3, 40] runs only those simulations again, exactly as they went among
+    all n_sim, and also returns every lap, for replays: "times" is shaped
+    [n_laps + 1, len(record), n_cars], "pit_cost" and "pit_tyre" [n_laps, len(record), n_cars].
     """
     rng = np.random.default_rng(seed)
     n_cars, n_laps = len(cars), total_laps - current_lap + 1
-    sims = np.arange(n_sim)[:, None]
     table = tyre_table(track, max(c.tyre_age for c in cars) + n_laps + 1)
     max_stops = max([len(p.stops) for p in plans] + [1])
 
@@ -197,6 +198,12 @@ def simulate(cars: List[Car], plans: List[Plan], track: Track, current_lap: int,
         rng.integers(current_lap, total_laps + 1, (n_sim, n_cars)), never)
     if not retirements:
         out_lap[:] = never
+
+    if record is not None:
+        race_pace, shift, out_lap = race_pace[record], shift[record], out_lap[record]
+        noise, pit_noise, pass_draw = noise[:, record], pit_noise[:, record], pass_draw[:, record]
+        sc_start, vsc_start, n_sim = sc_start[record], vsc_start[record], len(record)
+    sims = np.arange(n_sim)[:, None]
 
     stop_lap = np.full((n_sim, n_cars, max_stops + 1), never)
     stop_tyre = np.zeros((n_cars, max_stops + 1), dtype=int)
@@ -269,7 +276,7 @@ def simulate(cars: List[Car], plans: List[Plan], track: Track, current_lap: int,
         # A retired car drops behind everyone. Earlier retirements rank lower.
         time = np.where(out_lap == lap, OUT_S * (total_laps + 2 - lap) + time % OUT_S, time)
         order = np.argsort(time, axis=1, kind="stable")
-        if record:
+        if record is not None:
             times.append(time.astype(np.float32))
             pit_cost.append(np.where(pits, cost, 0).astype(np.float32))
             pit_tyre.append(np.where(pits, tyre, -1).astype(np.int8))
@@ -277,7 +284,7 @@ def simulate(cars: List[Car], plans: List[Plan], track: Track, current_lap: int,
     position = np.empty_like(order)
     np.put_along_axis(position, order, np.arange(1, n_cars + 1)[None, :], axis=1)
     out = {"position": position, "time": time}
-    if record:
+    if record is not None:
         out.update(times=np.array(times), pit_cost=np.array(pit_cost), pit_tyre=np.array(pit_tyre),
                    sc_start=sc_start, vsc_start=vsc_start)
     return out
@@ -285,12 +292,13 @@ def simulate(cars: List[Car], plans: List[Plan], track: Track, current_lap: int,
 
 def compare(cars: List[Car], player: int, plans: List[Plan], track: Track,
             current_lap: int, total_laps: int, n_sim: int = 500,
-            sc_chance: float = 0.5, seed: int = 0, record: bool = False) -> List[dict]:
+            sc_chance: float = 0.5, seed: int = 0) -> List[dict]:
     """
     Simulate each plan for the player against the same rivals and randomness.
     Rivals follow their own fastest plan, with stop laps varying by up to 4.
     Results are sorted by average finishing position, best first.
-    With record=True each result carries the full simulate() output as "trace".
+    Each result has a "replay" function: give it a list of simulation numbers
+    and it returns simulate()'s recording of them.
     """
     cache = {}
     rival_plans = []
@@ -307,8 +315,9 @@ def compare(cars: List[Car], player: int, plans: List[Plan], track: Track,
     for plan in plans:
         field_plans = list(rival_plans)
         field_plans[player] = plan
-        out = simulate(cars, field_plans, track, current_lap, total_laps,
-                       n_sim, sc_chance, seed, jitter, record=record)
+        run = partial(simulate, cars, field_plans, track, current_lap, total_laps,
+                      n_sim, sc_chance, seed, jitter)
+        out = run()
         pos, time = out["position"][:, player], out["time"][:, player]
         running = time < OUT_S
         done = pos[running] if running.any() else pos
@@ -324,7 +333,8 @@ def compare(cars: List[Car], player: int, plans: List[Plan], track: Track,
             "avg_points": float(points[pos - 1].mean()),
             "retires": float(1 - running.mean()),
             "avg_time": float(time[running].mean()) if running.any() else float("nan"),
-            **({"trace": out} if record else {}),
+            "times": time,
+            "replay": lambda sims, run=run: run(record=sims),
         })
     return sorted(results, key=lambda r: (r["avg_position"], r["avg_time"]))
 
