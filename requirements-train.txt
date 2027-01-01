@@ -1,8 +1,0 @@
-# Only for the older lap-time model (src/simulator.py, train_model.py).
-# scikit-learn is pinned because models/lap_time_model.pkl was saved with 1.7.1
-# and does not load in other versions.
-fastf1
-pandas
-numpy
-pyarrow
-scikit-learn==1.7.1
