@@ -1,8 +1,8 @@
 """Refit on every race and write src/tracks.py and race_data/*.json."""
 from forecast import *
 import json, pathlib
+from names import NAMES
 ROOT=pathlib.Path(REPO); OUT=ROOT/'race_data'
-NAMES={'Yas Marina':'Abu Dhabi','Melbourne':'Australia','Spielberg':'Austria','Baku':'Azerbaijan','Sakhir':'Bahrain','Spa-Francorchamps':'Belgium','São Paulo':'Brazil','Montréal':'Canada','Shanghai':'China','Imola':'Emilia Romagna','Silverstone':'Great Britain','Budapest':'Hungary','Monza':'Italy (Monza)','Suzuka':'Japan','Las Vegas':'Las Vegas','Kuala Lumpur':'Malaysia','Mexico City':'Mexico','Miami Gardens':'Miami','Monaco':'Monaco','Zandvoort':'Netherlands','Lusail':'Qatar','Jeddah':'Saudi Arabia','Marina Bay':'Singapore','Barcelona':'Spain (Barcelona)','Madrid':'Spain (Madrid)','Austin':'United States'}
 FALLBACK={'Melbourne':19.3}   # source in the header
 M=model(99); g=A[A.status=='G'].groupby('race').laptime.median()
 full=A.groupby('race').agg(loc=('loc','first'),laps=('lap_number','max'),o=('order','first')).sort_values('o')

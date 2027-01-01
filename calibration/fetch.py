@@ -12,12 +12,13 @@ def get(name,q):
             time.sleep(2*(a+1))
         except Exception as e: time.sleep(2*(a+1)); err=e
     print('FAIL',q); return []
-t=time.time()
-for y in (2026,2025):
-    s=get(f'sessions{y}',f'sessions?year={y}&session_name=Race')
-    if y==2026: print(y,len(s),[(x['location'],x['is_cancelled']) if 'is_cancelled' in x else x['location'] for x in s])
-    for x in s:
-        for e in ('laps','stints','pit','race_control','session_result','starting_grid','drivers'):
-            if time.time()-t>float(sys.argv[1] if len(sys.argv)>1 else 3000): print('time; rerun'); sys.exit()
-            get(f"{x['session_key']}_{e}",f"{e}?session_key={x['session_key']}")
-print('done')
+if __name__=='__main__':
+    t=time.time()
+    for y in (2026,2025):
+        s=get(f'sessions{y}',f'sessions?year={y}&session_name=Race')
+        if y==2026: print(y,len(s),[(x['location'],x['is_cancelled']) if 'is_cancelled' in x else x['location'] for x in s])
+        for x in s:
+            for e in ('laps','stints','pit','race_control','session_result','starting_grid','drivers'):
+                if time.time()-t>float(sys.argv[1] if len(sys.argv)>1 else 3000): print('time; rerun'); sys.exit()
+                get(f"{x['session_key']}_{e}",f"{e}?session_key={x['session_key']}")
+    print('done')
