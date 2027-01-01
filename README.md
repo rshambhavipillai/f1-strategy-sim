@@ -1,9 +1,10 @@
-# F1 Strategy Simulator
+# Race Strategy Simulator
 
 A free Streamlit app that compares pit stop plans for the rest of a Grand Prix. Pick a
 real 2026 race, a lap and a driver, or set up your own race. The app finds the fastest plan for each number
 of stops, simulates the race hundreds of times against the whole field, and shows where
-each plan is likely to finish.
+each plan is likely to finish. Then it plays the race on the circuit map, next to a ghost
+car on another plan, or shows what really happened.
 
 ## Run it
 
@@ -18,15 +19,22 @@ streamlit run app_streamlit.py
 
 | File | What it does |
 |---|---|
-| `app_streamlit.py` | The page |
+| `app_streamlit.py` | Hosts the page in Streamlit |
+| `web/` | The page itself: plain JavaScript and CSS, with no build step |
+| `src/view.py` | Checks what the page asks, and answers with everything it draws |
 | `src/race_engine.py` | Finds plans, simulates the whole field lap by lap, compares results |
 | `src/tracks.py` | Laps, pit stop loss, tyre pace and wear, overtaking difficulty per track |
-| `src/races.py`, `race_data/` | Real 2026 races: gaps, tyres and driver pace after every lap |
+| `src/races.py`, `race_data/` | Real 2026 races: gaps, tyres and driver pace after every lap, and circuit outlines |
 | `calibration/` | Downloads race data, fits the numbers above, and tests the forecasts |
 
 Each car keeps a running race time, so gaps, stops, tyre wear, traffic, safety cars and
 retirements all affect where it finishes. Every plan is tested against the same simulated
 races, so differences between plans come from the plans and not from luck.
+
+The replay shows one of those simulated races. Positions, gaps, stops and safety cars at the
+end of every lap are the engine's own. Movement between those points is filled in, and a lap
+behind the safety car is shown at an assumed slower speed. The circuit outlines come from one
+real lap at each track, so cars slow down where the real car did.
 
 ## How accurate is it?
 
@@ -54,6 +62,7 @@ python fetch.py      # download (about 5 minutes the first time)
 python tidy.py       # one row per car per lap
 python backtest.py   # test on races held back from the fit
 python export.py     # refit on everything, write src/tracks.py and race_data/
+python circuits.py   # circuit outlines and real lap times for the replays
 ```
 
 ## Tests
@@ -71,6 +80,8 @@ The app no longer uses them. Its finishing position came from the last lap's tim
 alone, and a pit stop lap was counted as a 21 second lap, so more stops looked faster.
 
 ## Data licence
+
+The typeface in `web/` is [Saira](https://github.com/Omnibus-Type/Saira), under the SIL Open Font License.
 
 `race_data/` and the fitted numbers in `src/tracks.py` are adapted from
 [OpenF1](https://openf1.org), licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
