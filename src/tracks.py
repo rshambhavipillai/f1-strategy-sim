@@ -1,7 +1,7 @@
 """
 Circuit data for the race engine. Written by calibration/export.py.
 
-Fitted to every dry race of 2025 and 2026, from OpenF1 (https://openf1.org),
+Fitted to every dry race since 2025, from OpenF1 (https://openf1.org),
 CC BY-NC-SA 4.0. Non-commercial use only.
 
 pit_loss_s        median time lost by a green-flag stop. Australia had

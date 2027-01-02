@@ -5,7 +5,7 @@ dot moving along it slows down in the corners as the real car did.
 Replays: when every car really crossed the line. Needs tidy.py to have been run."""
 from fetch import get
 from load import *
-from names import NAMES
+from names import ALIAS,NAMES,slug
 N=240; OUT=pathlib.Path(REPO)/'race_data'; (OUT/'replays').mkdir(exist_ok=True)
 A=pd.read_pickle(HERE+'/cache/laps.pkl')
 def outline(s):
@@ -28,13 +28,12 @@ if __name__=='__main__':
     C=json.loads((OUT/'circuits.json').read_text()) if (OUT/'circuits.json').exists() else {}   # keep the old outline if a new one fails
     files={}   # written together at the end, so a failed run changes nothing
     for loc,s in S.items():
-        name=NAMES[{'Monte Carlo':'Monaco','Yas Island':'Yas Marina'}.get(loc,loc)]; o=outline(s)
+        name=NAMES[ALIAS.get(loc,loc)]; o=outline(s)
         if o: C[name]=o
         print(name,bool(o))
     files[OUT/'circuits.json']=(json.dumps(C,separators=(',',':'),ensure_ascii=False))
-    slug=lambda r:'2026-'+r[5:].lower().replace(' ','-').replace('é','e').replace('ã','a')
     for r in json.loads((OUT/'index.json').read_text()):
-        x=A[A.race.map(lambda v:v[:4]=='2026' and slug(v)==r)]; X={}
+        x=A[A.race.map(lambda v:slug(v)==r)]; X={}
         for d,y in x.groupby('drv'):
             y=y.set_index('lap_number').x; X[d]=[round(float(y[l]),1) if l in y.index else None for l in range(1,int(y.index.max())+1)]
         # a lap counts as slow when most of the cars on it were under the safety car

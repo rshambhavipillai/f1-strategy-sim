@@ -39,7 +39,7 @@ const headline = stops => !stops.length ? "Stay out to the flag"
 const SHELL = `
 <div class="wrap bar">
   <h1>Race Strategy Simulator</h1>
-  <button data-mode="real">Real 2026 races</button><button data-mode="own">Your own race</button>
+  <button data-mode="next" hidden>Next race</button><button data-mode="real">Real races</button><button data-mode="own">Your own race</button>
   <button data-go="accuracy">How accurate is it?</button>
   <div class="colours" role="group" aria-label="Page colour">${COLOURS.map(([n, a, b]) => `<button data-colour="${n}" aria-label="${cap(n)}" title="${cap(n)}"><i style="--a:${a};--b:${b}"></i></button>`).join("")}</div>
 </div>
@@ -50,7 +50,7 @@ const SHELL = `
     <div class="grid">
       <div class="verdict"></div>
       <div class="map"><canvas role="img" aria-label="Map of the circuit with every car on it"></canvas>
-        <div class="now"><b></b><span></span></div><div class="flag" hidden></div><div class="ghostline"></div></div>
+        <button class="play onmap" data-play></button><div class="now"><b></b><span></span></div><p class="nomap note" hidden>There is no map of this circuit yet. The running order and the lap chart still play the race.</p><div class="flag" hidden></div><div class="ghostline"></div></div>
       <div><div class="towertop"><button class="ghosted" data-tower>Show all cars</button></div>
         <ol class="tower" aria-label="Running order"></ol><ol class="story small"></ol></div>
     </div>
@@ -58,6 +58,7 @@ const SHELL = `
     <div class="laps"></div>
   </div>
 </div>
+<div class="wrap forecast"></div>
 <div class="wrap compare"></div>
 <div class="wrap section builder"></div>
 <div class="wrap section accuracy"></div>
@@ -123,7 +124,7 @@ class Page {
     if (own > 0 && !samePlan) { this.plan = own; this.ghost = 0; }
     if (!samePlan || !this.draft || was.lap !== d.lap || was.laps !== d.laps || was.ask.driver !== d.ask.driver)
       this.draft = (d.ask.plan || d.plans[0]?.stops || []).map(s => [...s]);
-    this.question(); this.verdict(); this.compare(); this.builder();
+    this.question(); this.verdict(); this.forecast(); this.compare(); this.builder();
     if (first) this.accuracy();
     this.fit(); this.load();
     if (!this.calm.matches && d.replays.length) this.play();
@@ -131,20 +132,36 @@ class Page {
 
   question() {
     const { d } = this, a = d.ask, me = d.cars[d.you];
+    this.$("[data-mode=next]").hidden = !d.coming.length;
     for (const b of this.root.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed", b.dataset.mode === a.mode);
     const sel = (k, rows, v, label) => `<select data-ask="${k}" aria-label="${label}">${opts(rows, v)}</select>`;
     const nums = (x, y, f = v => v) => Array.from({ length: y - x + 1 }, (_, i) => [x + i, f(x + i)]);
     const left = d.laps - d.lap + 1, pos = d.you + 1;
     const common = `<div class="fields">
-      <label>Chance of a safety car: ${a.sc}%<input type="range" min="0" max="100" step="5" value="${a.sc}" data-ask="sc"></label>
+      <label>Chance of a safety car: ${d.sc}%<input type="range" min="0" max="100" step="5" value="${d.sc}" data-ask="sc"></label>
       <label>Simulated races for each plan${sel("sims", [200, 500, 1000, 2000].map(n => [n, n.toLocaleString("en")]), a.sims, "Simulated races")}</label>`;
+    const share = d.link ? `<button class="ghosted share" data-share>Copy link</button>` : "";
     let s;
-    if (a.mode === "real") {
+    if (a.mode === "next") {
+      const day = new Date(`${d.next.date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+      const from = { you: "The grid is the one you set.", qualifying: "The grid is the qualifying result, before any penalties.", pace: "Qualifying hasn't been run, so cars line up by their usual pace, give or take a few places." }[d.next.gridFrom];
+      s = `<p class="sentence">${sel("race", d.coming.map(r => [r.slug, r.title]), a.race, "Race")} is on ${day}. ${
+        sel("driver", d.cars.map(c => [c.name, `${c.name}, ${c.team}`]).sort((x, y) => x[1].localeCompare(y[1])), a.driver, "Driver")} starts ${
+        sel("start", nums(1, d.cars.length, ord), pos, "Grid position")} on ${
+        sel("compound", Object.keys(LETTER).map(c => [c, c]), a.compound, "Starting tyres")} tyres</p>
+      <div class="under"><p class="state">${from} Pace is from ${esc(d.next.basis)}.${d.next.typical ? " There is no recent race here to learn from, so tyre wear and pit stop time are averages of the other circuits." : ""}</p>${share}
+      <details class="more" data-d="set"${this.open.set ? " open" : ""}><summary>Simulation settings</summary>${common}</div></details>
+      <details class="more" data-d="grid"${this.open.grid ? " open" : ""}><summary>Set the starting grid</summary>
+        <p class="note">Pick a driver for a place and the two swap. Then use the grid.</p>
+        <div class="gridset">${d.cars.map((c, i) => `<label>${ord(i + 1)}<select data-slot="${i}">${opts(d.cars.map(x => [x.name, x.name]), c.name)}</select></label>`).join("")}</div>
+        <div class="acts" style="margin-top:12px"><button class="ghosted" data-grid="use">Use this grid</button>${
+          a.grid || a.start ? `<button class="ghosted" data-grid="reset">Back to the expected grid</button>` : ""}</div></details></div>`;
+    } else if (a.mode === "real") {
       s = `<p class="sentence">After lap ${sel("done", nums(...d.doneRange), a.done, "Laps completed")} of ${
         sel("race", d.races.map(r => [r.slug, r.title]), a.race, "Race")}, you call the strategy for ${
         sel("driver", d.cars.map(c => [c.name, `${c.name}, ${c.team}`]), a.driver, "Driver")}</p>
       <div class="under"><p class="state">${esc(me.name)} is ${ord(pos)}${d.you ? `, ${me.gap.toFixed(1)} s behind the leader,` : ""} on ${me.compound} tyres that are ${
-        me.age} lap${me.age === 1 ? "" : "s"} old. ${left} laps to go.</p>
+        me.age} lap${me.age === 1 ? "" : "s"} old. ${left} laps to go.</p>${share}
       <details class="more" data-d="set"${this.open.set ? " open" : ""}><summary>Simulation settings</summary>${common}</div></details></div>`;
     } else {
       s = `<p class="sentence">It's lap ${sel("lap", nums(1, d.laps - 1), a.lap, "Current lap")} of ${d.laps} at ${
@@ -152,7 +169,7 @@ class Page {
         a.position > 1 ? `, <input type="number" data-ask="gap" min="0" max="150" step="0.5" value="${a.gap}" aria-label="Gap to the leader in seconds"> s behind the leader,` : ""} on ${
         sel("compound", Object.keys(LETTER).map(c => [c, c]), a.compound, "Tyres fitted")} tyres that are ${
         sel("age", nums(0, 80), a.age, "Tyre age in laps")} laps old</p>
-      <div class="under"><p class="state">${left} laps to go. A normal pit stop here costs about ${Math.round(d.track.pit_loss_s)} s.</p>
+      <div class="under"><p class="state">${left} laps to go. A normal pit stop here costs about ${Math.round(d.track.pit_loss_s)} s.</p>${share}
       <details class="more" data-d="set"${this.open.set ? " open" : ""}><summary>More about your car and the simulation</summary>${common}
         <label>Your pace against the cars around you${sel("pace", Array.from({ length: 21 }, (_, i) => (i - 10) / 20).map(v =>
           [v, v ? `${Math.abs(v).toFixed(2)} s a lap ${v < 0 ? "faster" : "slower"}` : "The same"]), a.pace, "Your pace")}</label>
@@ -167,7 +184,7 @@ class Page {
         }</tbody></table></div><div class="acts" style="margin-top:12px"><button class="ghosted" data-rivals="use">Use these cars</button>${
           a.rivals ? `<button class="ghosted" data-rivals="reset">Back to a typical field</button>` : ""}</div></details></div>`;
     }
-    this.$(".ask").innerHTML = s;
+    this.$(".ask").innerHTML = s; this.slots = null;
     this.hugAll();
   }
   hugAll() { for (const el of this.root.querySelectorAll(".sentence select")) this.hug(el); }
@@ -228,7 +245,7 @@ class Page {
   tell() {
     const { now, d } = this, me = now.cars[d.you], who = d.ask.mode === "own" ? "You" : d.cars[d.you].name, you = who === "You", out = [];
     const verb = (a, b) => (you ? a : b), add = (k, text, t, lap = d.lap + k - 1) => out.push({ lap, text, t: t ?? now.lead[k] });
-    add(0, `${who} ${verb("start", "starts")} from here in ${ord(now.place[0][d.you])}`, 0);
+    add(0, d.next ? `${who} is ${ord(now.place[0][d.you])} after the first corners` : `${who} ${verb("start", "starts")} from here in ${ord(now.place[0][d.you])}`, 0);
     for (const [kind, a] of now.rep.slow) add(a - d.lap, kind === "sc" ? "Safety car. The field closes up" : "Virtual safety car. Everyone slows down", undefined, a);
     for (let k = 1; k <= now.n; k++) {
       const p = now.place[k][d.you], q = now.place[k - 1][d.you], stop = me.pit.get(k - 1);
@@ -261,8 +278,8 @@ class Page {
     this.playLabel();
   }
   playLabel() {
-    const b = this.$("[data-play]"), over = this.now && this.t >= this.now.end;
-    if (b) b.innerHTML = this.playing ? `<svg viewBox="0 0 18 18"><path d="M3 1h4v16H3zM11 1h4v16h-4z"/></svg>Pause`
+    const over = this.now && this.t >= this.now.end;
+    for (const b of this.root.querySelectorAll("[data-play]")) b.innerHTML = this.playing ? `<svg viewBox="0 0 18 18"><path d="M3 1h4v16H3zM11 1h4v16h-4z"/></svg>Pause`
       : `<svg viewBox="0 0 18 18"><path d="M3 1l13 8-13 8z"/></svg>${over ? "Replay" : "Play"}`;
   }
   play() {
@@ -319,7 +336,8 @@ class Page {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const pts = this.d.track.outline;
     this.path = null;
-    if (!pts || !this.w) return;
+    this.$(".nomap").hidden = !!pts;
+    if (!pts || !this.w) { this.ctx.clearRect(0, 0, this.w, this.h); return; }
     let best;                                                         // turn the circuit to fill the space
     const mx = 46, top = 74, bot = 44;
     for (let a = 0; a < 180; a += 6) {
@@ -478,6 +496,17 @@ class Page {
 
   /* ---------- comparison ---------- */
   stints(stops) { const { d } = this, out = []; let from = d.lap, c = d.cars[d.you].compound; for (const [lap, n] of stops) { out.push([lap - from + 1, c, from]); from = lap + 1; c = n; } out.push([d.laps - from + 1, c, from]); return out; }
+  forecast() {
+    const { d } = this, box = this.$(".forecast"), coming = d.ask.mode === "next";
+    if (!coming || !d.forecast.length) { box.innerHTML = ""; return; }
+    const top = Math.max(...d.forecast.map(r => r.win), .01);
+    box.innerHTML = `<div class="section"><h2>Who is likely to win</h2>
+      <p class="note">From the same ${d.ask.sims.toLocaleString("en")} simulated races, with ${esc(d.cars[d.you].name)} on the best plan. ${
+        d.next.gridFrom === "pace" ? "This is a rough guess until qualifying has been run." : ""} ${d.ask.race.startsWith("2027") && d.next.basis.includes("2026") ? "Cars change over the winter, and this forecast can't know how." : ""}</p>
+      <div class="odds-table"><table><thead><tr><th>Driver</th><th>Win</th><th>Podium</th><th>Points</th><th>Likely finish</th></tr></thead><tbody>${
+        d.forecast.map(r => `<tr class="${r.car === d.you ? "you" : ""}"><th scope="row">${esc(d.cars[r.car].name)}<small>${esc(d.cars[r.car].team)}</small></th><td><i style="--v:${(r.win / top * 100).toFixed(1)}"></i>${pct(r.win)}</td><td>${pct(r.podium)}</td><td>${pct(r.points)}</td><td>${range(r.low, r.high)}</td></tr>`).join("")
+      }</tbody></table></div></div>`;
+  }
   compare() {
     const { d } = this, box = this.$(".compare");
     if (!d.plans.length) { box.innerHTML = ""; return; }
@@ -485,7 +514,7 @@ class Page {
     const fact = d.ask.mode !== "real" ? "" : d.finish
       ? ` In the real race, ${who} finished ${ord(d.finish)}${d.realStops.length ? ` with ${planName(d.realStops).replace(":", " from here,")}` : " without stopping again"}.` : ` In the real race, ${who} did not finish.`;
     box.innerHTML = `<div class="section"><h2>How the plans compare</h2>
-      <p class="note">The columns show where the car finishes across ${d.ask.sims.toLocaleString("en")} simulated races. The bright ones are the likely finish, which covers 8 in 10 of the races it completes.${esc(fact)}</p>
+      <p class="note">The columns show where the car finishes across ${d.ask.sims.toLocaleString("en")} simulated races. The bright ones are the likely finish, which covers 8 in 10 of the races it completes. A safety car can add a cheap stop to any plan.${esc(fact)}</p>
       <div class="plans fresh">${d.plans.map((p, i) => `<article class="plan"><div>
         <h3>${esc(planName(p.stops))}${i === 0 ? `<small>${d.tooClose ? "Joint best" : "Best"}</small>` : ""}${i === 1 && d.tooClose ? "<small>Joint best</small>" : ""}${p.yours ? "<small>Yours</small>" : ""}${p.real ? "<small>What they did</small>" : ""}</h3>
         <div class="stints">${this.stints(p.stops).map(([k, c, f], j) => `<i class="${c[0]}" style="--n:${k};--i:${j}" data-tip="${cap(c)}, laps ${f} to ${f + k - 1}">${k > 3 ? `${LETTER[c]} ${k}` : ""}</i>`).join("")}</div>
@@ -535,12 +564,14 @@ class Page {
       <div class="acc"><div><p class="key"><span><i class="sim"></i>Simulator</span><span><i></i>Simple guess</span><span class="note">Places off on average. Shorter is better.</span></p>
         ${a.rows.map(r => `<div class="pair"><strong>${esc(r.when)}</strong><div class="sim" style="--v:${r.simulator / top * 100}">${r.simulator.toFixed(2)}</div><div style="--v:${r.hold / top * 100}">${r.hold.toFixed(2)}</div></div>`).join("")}</div>
         <ul class="plain"><li>Cars finished inside the predicted 8 in 10 range ${list(a.rows.map(r => pct(r.range80)))} of the time at those four points. That should be close to 80%.</li>
-        <li>Win chances above 50% were too confident in the test.</li><li>The test checks finishing positions. It can't prove that a different plan would have worked better, because each race only happens once.</li>
+        <li>Before a race, its forecasts were ${a.before[0].simulator.toFixed(1)} places off without a grid and ${a.before[1].simulator.toFixed(1)} with one. Lining cars up in that order and leaving them there was ${a.before[0].hold.toFixed(1)} off both times.</li>
+        <li>Treat high win chances with care. In the ${a.favourites[0].races} test races, cars given more than a 50% chance had ${pct(a.favourites[0].said)} on average, and won ${pct(a.favourites[0].won)} of the time. Over all ${a.favourites[1].races} dry races checked, including ones it was tuned on, it was ${pct(a.favourites[1].said)} and ${pct(a.favourites[1].won)}.</li><li>The test checks finishing positions. It can't prove that a different plan would have worked better, because each race only happens once.</li>
         <li>Rain and penalties are not simulated, and wet races are left out.</li></ul></div>
       <details class="more"><summary>What the numbers are based on</summary><ul class="plain">
         <li>Every car's race is simulated lap by lap, with tyre wear, pit stops, traffic, overtaking, safety cars and retirements.</li>
         <li>Tyre wear, pit stop time and overtaking are fitted to the dry races of 2025 and 2026. Driver pace comes from earlier races and the laps so far.</li>
         <li>How sharply worn-out tyres drop off is an assumption.</li><li>Rivals follow their own fastest plan. They don't react to what you do.</li>
+        <li>Any car, yours included, may make a stop that isn't in its plan when a safety car makes it cheap. How readily they do that is matched to real races.</li>
         <li>In the replay, positions, gaps, stops and safety cars at the end of each lap come from the simulated or real race. Movement between those points is filled in, and a lap behind the safety car is shown at an assumed slower speed.</li>
         <li>Races tested: ${esc(list(a.races))}.</li></ul></details>`;
   }
@@ -550,7 +581,10 @@ class Page {
     const b = e.target.closest?.("button"); if (!b || !this.d || (this.root.classList.contains("busy") && !b.dataset.colour)) return;
     const x = b.dataset, go = el => this.$(el).scrollIntoView({ behavior: this.calm.matches ? "auto" : "smooth", block: "start" });
     if ("play" in x) this.playing ? this.pause() : this.play();
-    else if (x.mode) { if (x.mode !== this.d.ask.mode) this.ask({ mode: x.mode, plan: null }); }
+    else if (x.mode) { if (x.mode !== this.d.ask.mode) this.ask({ mode: x.mode, plan: null, race: null, driver: null, compound: null }); }
+    else if ("share" in x) this.share(b);
+    else if (x.grid === "use") this.ask({ grid: [...this.root.querySelectorAll("[data-slot]")].map(el => el.value), start: null, plan: null });
+    else if (x.grid === "reset") this.ask({ grid: null, start: null, plan: null });
     else if (x.colour) { this.paintIn(x.colour); try { localStorage.setItem("colour", x.colour); } catch { /* not remembered */ } }
     else if (x.go) go(`.${x.go}`);
     else if (x.time) { this.seek(+x.time); }
@@ -566,17 +600,30 @@ class Page {
     } else if (x.rivals === "reset") this.ask({ rivals: null });
     else if (x.rivals === "use") this.ask({ rivals: [...this.root.querySelectorAll("[data-rival]")].map(tr => Object.fromEntries([...tr.querySelectorAll("[data-k]")].map(i => [i.dataset.k, i.type === "checkbox" ? i.checked : i.type === "number" ? +i.value : i.value]))) });
   }
+  async share(b) {
+    // Streamlit's hosting shows the app inside a page one level up, at the same address without "~/+/".
+    const url = `${location.origin}${location.pathname.replace("/~/+/", "/")}?${this.d.link}`;
+    try { await navigator.clipboard.writeText(url); b.textContent = "Link copied"; setTimeout(() => { b.textContent = "Copy link"; }, 2000); }
+    catch {                                                           // copying is blocked, so show it instead
+      const box = document.createElement("input"); box.value = url; box.readOnly = true; box.className = "share"; box.setAttribute("aria-label", "Link to this scenario");
+      b.replaceWith(box); box.select();
+    }
+  }
   change(e) {
     const el = e.target, k = el.dataset?.ask, v = el.dataset?.view;
-    if (v) {
+    if (el.dataset?.slot) {
+      const slots = [...this.root.querySelectorAll("[data-slot]")], names = this.slots || this.d.cars.map(c => c.name), i = +el.dataset.slot, j = names.indexOf(el.value);
+      [names[i], names[j]] = [names[j], names[i]]; this.slots = names; slots.forEach((s, n) => { s.value = names[n]; });
+    } else if (v) {
       const was = this.playing; this.pause(); this[v] = +el.value;
       if (v === "plan" && this.ghost === this.plan) this.ghost = this.plan ? 0 : this.d.plans.length > 1 ? 1 : -1;
       this.load(); this.marked(); if (was || v !== "ghost" && !this.calm.matches) this.play(); this.$(`[data-view=${v}]`)?.focus();
     } else if (k) {
       const change = { [k]: el.type === "checkbox" ? el.checked : ["race", "driver", "track", "compound"].includes(k) ? el.value : +el.value };
       // What you said about the old situation doesn't carry over to a new one.
-      if (["race", "driver", "done", "track", "lap"].includes(k)) change.plan = null;
-      if (k === "race") change.done = null;
+      if (["race", "driver", "done", "track", "lap", "start"].includes(k)) change.plan = null;
+      if (k === "driver") change.start = null;
+      if (k === "race") Object.assign(change, { done: null, start: null, grid: null });
       if (k === "track") Object.assign(change, { lap: 1, age: 0, rivals: null });
       if (k === "lap") Object.assign(change, { age: null, gap: null, rivals: null });
       if (k === "position") Object.assign(change, { gap: null, rivals: null });

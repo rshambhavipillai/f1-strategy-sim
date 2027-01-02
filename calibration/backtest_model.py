@@ -4,7 +4,7 @@ import race_engine as E; from race_engine import Car,Plan,find_plans,simulate
 from dataclasses import dataclass
 @dataclass(frozen=True)
 class T: name:str; laps:int; pit_loss_s:float; pace_s:tuple; wear_s:tuple; overtake_delta_s:float; lap_s:float=90
-LOC={'Yas Island':'Yas Marina','Monte Carlo':'Monaco'}
+from names import ALIAS as LOC
 A['loc']=A.race.str[5:].replace(LOC); ORD=A.groupby('race').order.first().sort_values(); LAPS=A.groupby('race').lap_number.max()
 WET=[r for r,x in A.groupby('race') if (~x.compound.isin(C)).mean()>.08]
 CB=clean(A)
@@ -20,10 +20,10 @@ def model(upto):
     q=PS[PS.race.map(ORD)<upto].copy(); q['loc']=q.race.str[5:].replace(LOC); q=q.groupby('loc')[['chances','passes']].sum(); base=q.passes.sum()/q.chances.sum()
     rate=(q.passes+base*150)/(q.chances+150)
     return b,tr,pl,rate,base
-def track(loc,laps,m,k,lap_s):
+def track(loc,laps,m,k,lap_s,wm=1.):
     b,tr,pl,rate,base=m; z=lap_s/90
     v=tr.loc[loc] if loc in tr.index else pd.Series(dict(pM=b[1],pH=b[2],wS=b[3],wM=b[4],wH=b[5]))
-    return T(loc,laps,float(pl.get(loc,22.5)),(0,v.pM*z,v.pH*z),(v.wS*z,v.wM*z,v.wH*z),float(k*base/rate.get(loc,base)),lap_s)
+    return T(loc,laps,float(pl.get(loc,22.5)),(0,v.pM*z,v.pH*z),(v.wS*z*wm,v.wM*z*wm,v.wH*z*wm),float(k*base/rate.get(loc,base)),lap_s)
 def paces(upto):
     """prior driver pace: decayed average over earlier races, seconds per 90 s lap vs field"""
     return None

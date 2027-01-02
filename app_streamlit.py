@@ -3,14 +3,18 @@
 import base64
 import json
 import sys
+from datetime import date
 from pathlib import Path
+from urllib.parse import urlencode
 
 import streamlit as st
 
 ROOT = Path(__file__).parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from view import answer  # noqa: E402
+from live import qualifying_grids  # noqa: E402
+from share import from_query, to_query  # noqa: E402
+from view import answer, coming_races  # noqa: E402
 
 KEY = "page"
 
@@ -25,8 +29,13 @@ st.html("""<style>
 
 
 @st.cache_data(show_spinner=False, max_entries=100)
-def cached_answer(question: str) -> dict:
-    return answer(json.loads(question))
+def cached_answer(question: str, grids: dict, today: str) -> dict:
+    return answer(json.loads(question), grids)
+
+
+@st.cache_data(show_spinner=False, ttl=1800)
+def grids(today: str) -> dict:
+    return qualifying_grids(coming_races(), date.fromisoformat(today))
 
 
 @st.cache_data(show_spinner=False)
@@ -52,6 +61,14 @@ if (![...document.fonts].some(f => f.family === "Saira")) {
 
 page = st.components.v2.component("race_strategy_page", html='<div id="strategy"></div>', **page_files())
 
-question = dict((st.session_state.get(KEY) or {}).get("ask") or {})
+asked = (st.session_state.get(KEY) or {}).get("ask")
+# The address of the page holds the question, so a reload or a shared link opens the same scenario.
+question = dict(asked or from_query(st.query_params.to_dict()))
 number = question.pop("id", None)   # lets the page ignore an answer to an older question
-page(key=KEY, data={**cached_answer(json.dumps(question, sort_keys=True)), "id": number}, on_ask_change=lambda: None)
+today = str(date.today())
+known = grids(today) if question.get("mode") == "next" else {}
+reply = cached_answer(json.dumps(question, sort_keys=True), known, today)
+link = to_query(reply["ask"])
+if asked and st.query_params.to_dict() != link:
+    st.query_params.from_dict(link)
+page(key=KEY, data={**reply, "id": number, "link": urlencode(link)}, on_ask_change=lambda: None)

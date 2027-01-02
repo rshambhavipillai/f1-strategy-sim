@@ -154,6 +154,23 @@
 .tip { position: fixed; z-index: 9; background: var(--paper); color: var(--deep); padding: 6px 11px; border-radius: 4px; font-size: 14px; pointer-events: none; transform: translate(-50%, -130%); white-space: nowrap; }
 .tip[hidden] { display: none; }
 
+/* Share, grid and forecast */
+.app .share { width: auto; min-height: 40px; font-size: 15px; }
+.app input.share { background: var(--deep); border: 1px solid var(--line); border-radius: 6px; padding: 0 10px; width: min(420px, 100%); }
+.gridset { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 8px 16px; max-width: 980px; margin-top: 10px; }
+.gridset label { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--quiet); font-size: 15px; }
+.gridset select { background: var(--deep); border: 1px solid var(--line); border-radius: 6px; min-height: 44px; padding: 4px 8px; width: 84px; color: var(--paper); }
+.odds-table { margin-top: 18px; max-width: 860px; overflow-x: auto; }
+.odds-table table { border-collapse: collapse; width: 100%; }
+.odds-table th, .odds-table td { text-align: left; padding: 7px 10px 7px 0; border-top: 1px solid var(--line); font-weight: 400; white-space: nowrap; }
+.odds-table thead th { border: 0; color: var(--quiet); font-size: 14px; }
+.odds-table tbody th { font-weight: 650; }
+.odds-table small { font-weight: 400; color: var(--quiet); font-size: 14px; margin-left: 10px; }
+.odds-table td i { display: inline-block; height: 12px; width: calc(var(--v) * .9px); background: var(--mid); border-radius: 0 3px 3px 0; margin-right: 8px; }
+.odds-table .you th, .odds-table .you td { color: var(--you); } .odds-table .you i { background: var(--you); }
+.app .play.onmap { display: none; }
+.app [hidden] { display: none; }
+
 /* Build a plan */
 .build { margin-top: 22px; }
 .strip { position: relative; display: flex; gap: 2px; height: 62px; margin-inline: 6px; touch-action: none; }
@@ -186,9 +203,27 @@
   .story { min-height: 0; grid-column: 2; grid-row: 1 / span 3; border: 0; padding-top: 0 !important; }
 }
 @media (max-width: 720px) {
-  .grid { grid-template-columns: minmax(0, 1fr); padding-top: 20px; }
-  .verdict { display: flex; margin-bottom: 14px; }
-  .verdict .story { order: 9; }
+  /* The map and its Play button come straight after the answer. The odds follow it. */
+  .bar { gap: 0 18px; padding-block: 4px 8px; }
+  .bar h1 { font-size: 17px; }
+  .bar button { font-size: 15px; white-space: nowrap; }
+  .colours { order: 1; } .bar [data-mode], .bar [data-go] { order: 2; }
+  .bar .colours button { width: 28px; }
+  .ask { padding-block: 0 4px; }
+  .sentence { line-height: 1.4; }
+  .grid { display: flex; flex-direction: column; padding-top: 12px; }
+  .verdict { display: contents; }
+  .verdict h2 { font-size: 32px; order: 1; } .verdict p { order: 1; margin-top: 6px; }
+  .map { order: 2; margin-top: 10px; }
+  .verdict .tyres { order: 3; margin-top: 14px; } .verdict .tyres svg { width: 44px; height: 44px; }
+  .verdict .odds { order: 4; margin-top: 12px; }
+  .grid > :last-child { order: 5; }
+  .now b { font-size: 30px; } .now span { font-size: 14px; }
+  .app .play.onmap { display: flex; position: absolute; right: 0; top: 0; z-index: 2; }
+  .controls > .play { display: none; }
+  .odds-table small { display: block; margin: 0; white-space: normal; max-width: 92px; line-height: 1.2; }
+  .odds-table th, .odds-table td { font-size: 15px; padding-right: 6px; white-space: normal; }
+  .odds-table td i { display: none; }
   .map { min-height: 0; aspect-ratio: 1 / .92; }
   .map .flag { top: auto; bottom: 0; }
   .story { display: none; }
@@ -204,3 +239,4 @@
 @media (prefers-reduced-motion: reduce) {
   .app *, .app *::before { animation: none !important; transition: none !important; }
 }
+.nomap { position: absolute; inset: 40% 10% auto; text-align: center; }

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from race_engine import (
-    Car, Plan, compare, default_grid, find_plans, simulate, too_close, validate_plan,
+    Car, Plan, cheap_stops, compare, default_grid, find_plans, simulate, too_close, validate_plan,
 )
 from tracks import TRACKS
 
@@ -125,3 +125,31 @@ def test_retired_cars_rank_last():
     assert 0.10 < retired.mean() < 0.18
     n_running = (~retired).sum(axis=1)[:, None]
     assert (out["position"][retired] > np.broadcast_to(n_running, retired.shape)[retired]).all()
+
+
+def test_cheap_stop_table_agrees_with_the_plan_finder():
+    for name in ("Miami", "Bahrain", "Monaco"):
+        t = TRACKS[name]
+        to_go, _ = cheap_stops(t, t.laps, 20)
+        for age, two in ((0, False), (8, True)):
+            best = find_plans(Car("You", 0, "medium", age, used_two_compounds=two), t, 1, t.laps, max_stops=4)[0][1]
+            assert to_go[t.laps, 1, age, int(two)] == pytest.approx(best, abs=0.2)
+
+
+def test_safety_car_adds_stops_and_keeps_to_the_tyre_rule():
+    cars = [Car(str(i), i * 2.0, "medium", 12) for i in range(10)]
+    run = lambda sc: simulate(cars, [Plan([(45, "hard")])] * 10, MIAMI, 13, 57, 300, sc, retirements=False, record=list(range(300)))
+    calm, busy = run(0), run(1.0)
+    assert (calm["stops"] == 1).all()
+    assert busy["stops"].mean() > 1.05
+    for out in (calm, busy):
+        assert (out["pit_tyre"] != -1).sum(axis=0).min() >= 1
+        assert ((out["pit_tyre"] != -1) & (out["pit_tyre"] != 1)).any(axis=0).all()     # everyone ran a second compound
+
+
+def test_race_start_shuffles_the_grid():
+    cars = [Car(str(i), 0, "medium", 0) for i in range(20)]
+    run = lambda spread: simulate(cars, [Plan([(25, "hard")])] * 20, MIAMI, 1, 57, 200, record=list(range(200)), start_spread=[spread] * 20)["times"][0]
+    assert (run(0).argsort(axis=1) == np.arange(20)).all()
+    moved = np.abs(run(6).argsort(axis=1).argsort(axis=1) - np.arange(20)).mean()
+    assert 2 < moved < 8

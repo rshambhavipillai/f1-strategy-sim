@@ -1,24 +1,26 @@
 """
 Turns a question from the page into everything the page draws.
 
-answer(ask) is the only entry point. `ask` comes from the browser, so every
+answer(ask, grids) is the only entry point. `ask` comes from the browser, so every
 value is checked here and replaced with a sensible one if it is out of range.
+`grids` holds qualifying results of races still to come, if the host has any.
 The result is plain JSON, which lets the same page run in Streamlit or anywhere
 else that can run this file.
 """
 
 import json
 from dataclasses import replace
+from datetime import date
 from functools import lru_cache
 
 import numpy as np
 
 from race_engine import (
-    COMPOUNDS, GRID_SIZE, OUT_S, SC_LAPS, VSC_LAPS, Car, Plan,
+    COMPOUNDS, GRID_SIZE, OUT_S, SC_CHANCE, SC_LAPS, START_GAP_S, VSC_LAPS, Car, Plan,
     compare, default_grid, find_plans, too_close, validate_plan,
 )
-from races import DATA, accuracy, cars_at, load_race, race_names, real_plan
-from tracks import TRACKS
+from races import DATA, accuracy, cars_at, load_race, race_names, real_plan, season
+from tracks import TRACKS, Track
 
 YOU = "YOU"
 SIMS = [200, 500, 1000, 2000]
@@ -92,6 +94,57 @@ def _own_setup(ask):
     clean = {"mode": "own", "track": track.name, "lap": lap, "position": position, "gap": gap,
              "compound": compound, "age": age, "two": two, "pace": pace, "rivals": rivals}
     return clean, track, lap, cars, next(i for i, c in enumerate(cars) if c.name == YOU), None
+
+
+def _typical_track(race) -> Track:
+    """A circuit with no race data yet: the average of the others."""
+    some = [t for t in TRACKS.values() if t.overtake_delta_s < 5]        # Monaco is like no other
+    mean = lambda get: tuple(float(v) for v in np.mean([get(t) for t in some], axis=0))
+    return Track(race["track"], race["laps"], float(np.mean([t.pit_loss_s for t in some])), race["lap_s"],
+                 mean(lambda t: t.pace_s), mean(lambda t: t.wear_s), float(np.mean([t.overtake_delta_s for t in some])))
+
+
+def coming_races(today=None) -> list:
+    """Races of the season that have not been run."""
+    today = str(today or date.today())
+    return [r for r in season()["races"] if r["date"] >= today]
+
+
+def _next_setup(ask, grids):
+    """A race that has not started: everybody's usual pace, and a grid if there is one."""
+    races, info = coming_races(), season()
+    race = next((r for r in races if r["slug"] == ask.get("race")), races[0])
+    track = TRACKS.get(race["track"]) or _typical_track(race)
+    drivers = {d["name"]: d for d in info["drivers"]}
+    expected = sorted(drivers, key=lambda n: drivers[n]["pace"])
+
+    def full(grid):
+        """A grid that names every driver once, or None."""
+        if not isinstance(grid, list) or not grid:
+            return None
+        known = list(dict.fromkeys(n for n in grid if isinstance(n, str) and n in drivers))
+        return known + [n for n in expected if n not in known] if len(known) > 1 else None
+
+    yours, real = full(ask.get("grid")), full((grids or {}).get(race["slug"]))
+    order = list(yours or real or expected)
+    driver = _pick(ask.get("driver"), order, order[0])
+    start = _num(ask.get("start"), 1, len(order), None, int)
+    if start:
+        order.remove(driver)
+        order.insert(start - 1, driver)
+    sure = bool(yours or real)
+    model = info["before"]["grid" if sure else "none"]
+    spread = [info["before"]["grid"]["spread"] if start and n == driver else model["spread"] for n in order]
+    scale = track.lap_s / 90
+    pace = {n: (model["a"] * drivers[n]["pace"] + model["b"] * (i - len(order) / 2)) * scale for i, n in enumerate(order)}
+    best = min(COMPOUNDS, key=lambda c: min(cost for _, cost in find_plans(Car("", 0, c, 0), track, 1, track.laps)))
+    mine = _pick(ask.get("compound"), COMPOUNDS, best)
+    cars = [Car(n, round(i * START_GAP_S, 1), mine if n == driver else best, 0, round(pace[n], 2))
+            for i, n in enumerate(order)]
+    clean = {"mode": "next", "race": race["slug"], "driver": driver, "compound": mine, "start": start, "grid": yours}
+    extra = {"date": race["date"], "gridFrom": "you" if yours else "qualifying" if real else "pace",
+             "basis": info["basis"], "typical": race["track"] not in TRACKS, "teams": {n: d["team"] for n, d in drivers.items()}, "spread": spread}
+    return clean, track, 1, cars, order.index(driver), extra
 
 
 def _own_plan(ask):
@@ -208,12 +261,31 @@ def _real_replay(race, slug, cars, done, track):
     }
 
 
-def answer(ask=None) -> dict:
+def _forecast(result, cars):
+    """Every car's chances, in the races simulated for one plan."""
+    rows = []
+    for i, car in enumerate(cars):
+        pos, ran = result["field"][:, i], result["field_ran"][:, i]
+        done = pos[ran] if ran.any() else pos
+        rows.append({"car": i, "win": round(float((pos == 1).mean()), 4), "podium": round(float((pos <= 3).mean()), 4),
+                     "points": round(float((pos <= 10).mean()), 4),
+                     "low": int(np.percentile(done, 10)), "high": int(np.percentile(done, 90)),
+                     "average": float(pos.mean())})
+    return sorted(rows, key=lambda r: (-round(r["win"], 2), r["average"]))
+
+
+def answer(ask=None, grids=None) -> dict:
     ask = ask if isinstance(ask, dict) else {}
-    setup = _own_setup if ask.get("mode") == "own" else _real_setup
-    clean, track, current_lap, cars, player, race = setup(ask)
+    mode, race, coming = ask.get("mode"), None, None
+    if mode == "next" and coming_races():
+        clean, track, current_lap, cars, player, coming = _next_setup(ask, grids)
+    else:
+        setup = _own_setup if mode == "own" else _real_setup
+        clean, track, current_lap, cars, player, race = setup(ask)
     me = cars[player]
-    clean["sc"] = _num(ask.get("sc"), 0, 100, 50, int)
+    usual = round(SC_CHANCE * 100)
+    clean["sc"] = None if ask.get("sc") is None else _num(ask["sc"], 0, 100, usual, int)
+    sc = usual if clean["sc"] is None else clean["sc"]
     clean["sims"] = ask.get("sims") if ask.get("sims") in SIMS else 500
 
     plans = [p for p, _ in find_plans(me, track, current_lap, track.laps)]
@@ -230,13 +302,16 @@ def answer(ask=None) -> dict:
     out = {
         "ask": clean, "problem": problem,
         "races": [{"slug": s, "title": t} for t, s in race_names().items()],
+        "coming": [{"slug": r["slug"], "title": r["title"]} for r in coming_races()],
+        "next": {k: coming[k] for k in ("date", "gridFrom", "basis", "typical")} if coming else None,
+        "sc": sc, "forecast": [],
         "tracks": list(TRACKS),
         "lap": current_lap, "laps": track.laps, "you": player,
         "track": {"name": track.name, "lap_s": track.lap_s, "pit_loss_s": track.pit_loss_s,
                   "outline": circuits().get(track.name)},
         "cars": [{"name": c.name, "gap": round(c.gap_s, 1), "compound": c.compound, "age": c.tyre_age,
                   "pace": c.pace_s, "two": c.used_two_compounds,
-                  "team": race["drivers"][c.name]["team"] if race else None} for c in cars],
+                  "team": race["drivers"][c.name]["team"] if race else coming["teams"][c.name] if coming else None} for c in cars],
         "doneRange": [int(next(iter(race["states"]))), int(list(race["states"])[-1])] if race else None,
         "finish": race["drivers"][me.name]["finish"] if race else None,
         "realStops": [list(s) for s in real.stops] if real else None,
@@ -249,7 +324,7 @@ def answer(ask=None) -> dict:
         return out
 
     results = compare(cars, player, plans, track, current_lap, track.laps,
-                      clean["sims"], clean["sc"] / 100)
+                      clean["sims"], sc / 100, start_spread=coming["spread"] if coming else None)
     best = results[0]
     out["tooClose"] = len(results) > 1 and too_close(best, results[1])
     out["plans"] = [{
@@ -260,5 +335,6 @@ def answer(ask=None) -> dict:
         "slower": None if np.isnan(r["avg_time"] - best["avg_time"]) else round(r["avg_time"] - best["avg_time"], 1),
         "spread": [round(float(v), 4) for v in np.bincount(r["positions"], minlength=len(cars) + 1)[1:] / clean["sims"]],
     } for r in results]
+    out["forecast"] = _forecast(best, cars)
     out["replays"] = _replays(results, player, track, current_lap) + out["replays"]
     return out

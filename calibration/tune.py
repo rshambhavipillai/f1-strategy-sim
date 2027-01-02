@@ -5,8 +5,8 @@ tr=[r for r in ORD.index[(ORD>=6)&(ORD<36)] if r not in WET][::2]; M=model(36)
 def go(h):
     HP.update(h); return h,summ(evaluate(tr,M,n=100))
 if __name__=='__main__':
-    random.seed(0); hs=[dict(alpha=.8,beta=.02,n0=12.,k=.8,rp=.15,ln=.35,follow=.6)]
-    for _ in range(int(sys.argv[1])): hs.append(dict(alpha=random.choice([.3,.5,.7,.9]),beta=random.choice([0,.02,.035,.05]),n0=random.choice([5.,12.,25.]),k=random.choice([.5,.8,1.2,1.8,2.5]),rp=random.choice([.08,.15,.22,.3]),ln=random.choice([.25,.35,.5]),follow=random.choice([.6,.9])))
+    random.seed(0); hs=[dict(**HP)]
+    for _ in range(int(sys.argv[1])): hs.append(dict(alpha=random.choice([.3,.5,.7,.9]),beta=random.choice([0,.02,.035,.05]),n0=random.choice([5.,12.,25.]),k=random.choice([.5,.8,1.2,1.8,2.5]),rp=random.choice([.08,.15,.22,.3]),ln=random.choice([.25,.35,.5]),follow=random.choice([.6,.9]),gain=random.choice([3.,0.,-3.,-6.,-9.]),wm=random.choice([1.,1.15]),vsc=random.choice([.5,.65])))
     t=time.time(); 
     with ProcessPoolExecutor(int(sys.argv[2])) as ex: R=list(ex.map(go,hs))
     print(time.time()-t); R.sort(key=lambda x:x[1].loc['all','crps'])

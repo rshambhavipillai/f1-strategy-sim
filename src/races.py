@@ -21,6 +21,12 @@ def load_race(slug: str) -> dict:
     return json.loads((DATA / f"{slug}.json").read_text(encoding="utf-8"))
 
 
+@lru_cache(maxsize=None)
+def season() -> dict:
+    """The coming season: its races, and every driver's pace. Written by calibration/season.py."""
+    return json.loads((DATA / "season.json").read_text(encoding="utf-8"))
+
+
 def accuracy() -> dict:
     return json.loads((DATA / "accuracy.json").read_text(encoding="utf-8"))
 
